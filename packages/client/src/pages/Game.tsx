@@ -1,12 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
-  DndContext, DragOverlay,
-  type DragStartEvent, type DragEndEvent,
+  DndContext, DragOverlay, pointerWithin,
+  type CollisionDetection, type DragStartEvent, type DragEndEvent, type DragOverEvent,
   PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
-import {
-  SortableContext, horizontalListSortingStrategy,
-} from '@dnd-kit/sortable';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
@@ -14,15 +11,17 @@ import {
   displayName, REACTION_EMOJIS,
   type AnyCard, type PropertyColor, type PendingAction,
 } from '@monopoly-deal/shared';
-import { CardInHand, SortableCardInHand, CardGhost } from '../components/CardInHand.tsx';
 import { PlayerArea, SetPips } from '../components/PlayerArea.tsx';
 import { DropZone } from '../components/DropZone.tsx';
 import { TargetingOverlay, ColorPicker } from '../components/TargetingOverlay.tsx';
 import { Card, CardBack } from '../components/cards/Card.tsx';
 import { BankPile } from '../components/BankPile.tsx';
 import { Logo } from '../components/Logo.tsx';
+import { Hand, HandSortControl, CardGhost } from '../components/game/Hand.tsx';
 import { MyPropertySet } from '../components/game/MyPropertySet.tsx';
-import { QuickActions, wildcardColors } from '../components/game/QuickActions.tsx';
+import { QuickActions } from '../components/game/QuickActions.tsx';
+import { ColorDropOverlay } from '../components/game/ColorDropOverlay.tsx';
+import { buildingOptions, rentOptions, wildcardOptions, type ColorOption } from '../components/game/playOptions.ts';
 import { PendingActionBar, JsnChainBar } from '../components/game/ResponseBars.tsx';
 import { ChatPanel } from '../components/game/ChatPanel.tsx';
 import { EndgameOverlay } from '../components/game/EndgameOverlay.tsx';
@@ -37,16 +36,33 @@ const FLASH_LABELS: Record<PendingAction['type'], string> = {
   forced_deal: 'Marché forcé !',
 };
 
+interface DragInfo {
+  card: AnyCard;
+  source: 'hand' | 'table';
+  fromColor?: PropertyColor;
+}
+
+/** Color panels first, then opponents, then zones, then hand slots (reordering). */
+const collisionDetection: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  if (hits.length <= 1) return hits;
+  const rank = (id: string) =>
+    id.startsWith('color-') ? 0 : id.startsWith('opponent-') ? 1 : id.startsWith('drop-') ? 2 : 3;
+  return [...hits].sort((a, b) => rank(String(a.id)) - rank(String(b.id)));
+};
+
 export function Game() {
   const {
-    gameState, hand, handOrder, notifications, currentRoom,
-    floatingReactions, removeFloatingReaction, reorderHand, sortHand,
+    gameState, hand, handOrder, handSort, setHandSort, freshIds, clearFresh,
+    notifications, currentRoom, floatingReactions, removeFloatingReaction, reorderHand,
   } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<TargetingState | null>(null);
-  const [draggedCard, setDraggedCard] = useState<AnyCard | null>(null);
+  const [dragged, setDragged] = useState<DragInfo | null>(null);
+  /** True while a hand card is still hovering the hand (reordering, not playing). */
+  const [dragInHand, setDragInHand] = useState(false);
   const [colorPicker, setColorPicker] = useState<{
-    colors: PropertyColor[];
+    options: ColorOption[];
     label: string;
     resolve: (color: PropertyColor) => void;
   } | null>(null);
@@ -54,8 +70,6 @@ export function Game() {
   const [handVisible, setHandVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
-  const [swapMode, setSwapMode] = useState<number | null>(null);
-  const [reorderMode, setReorderMode] = useState(false);
   const [actionFlash, setActionFlash] = useState<string | null>(null);
   const prevPendingRef = useRef<PendingAction | null>(null);
 
@@ -67,10 +81,12 @@ export function Game() {
     return () => clearTimeout(timer);
   }, [floatingReactions]);
 
-  // Auto-disable reorder mode when entering discard phase
+  // Newly drawn cards glow for a moment
   useEffect(() => {
-    if (gameState?.turnPhase === 'discard') setReorderMode(false);
-  }, [gameState?.turnPhase]);
+    if (freshIds.length === 0) return;
+    const t = setTimeout(clearFresh, 2500);
+    return () => clearTimeout(t);
+  }, [freshIds]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -91,28 +107,19 @@ export function Game() {
     prevPendingRef.current = pendingAction;
   }, [pendingAction]);
 
-  const toggleReorderMode = useCallback(() => {
-    setReorderMode(prev => {
-      if (!prev) {
-        // Turning ON: force hand visible, cancel targeting, clear selection
-        setHandVisible(true);
-        setTargeting(null);
-        setSelectedCardId(null);
-      }
-      return !prev;
-    });
-  }, []);
-
   if (!gameState) return null;
 
   const myId = socket.id;
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const isMyTurn = currentPlayer?.id === myId;
   const me = gameState.players.find(p => p.id === myId);
+  const mySets = me?.propertySets ?? [];
   const opponents = gameState.players.filter(p => p.id !== myId);
   const selectedCard = hand.find(c => c.id === selectedCardId);
   const turnPhase = gameState.turnPhase;
   const isDiscardPhase = isMyTurn && turnPhase === 'discard';
+  const isActionPhase = isMyTurn && turnPhase === 'action';
+  const canRearrange = isMyTurn && (turnPhase === 'action' || turnPhase === 'draw');
 
   const pendingForMe = gameState.pendingAction &&
     gameState.pendingAction.targetPlayerIds.includes(myId!) &&
@@ -124,9 +131,13 @@ export function Game() {
   const sortedHand = handOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
   const topDiscard = gameState.discardPile[gameState.discardPile.length - 1];
 
+  const dtrCards = (excludeId?: string) => hand
+    .filter(c => c.id !== excludeId && c.type === 'action' && c.actionType === 'double_the_rent')
+    .slice(0, Math.max(0, gameState.actionsRemaining - 1));
+
   // ─── Targeting logic ───────────────────────────────────────────────
 
-  function startTargeting(card: AnyCard, dtrCardIds?: string[]) {
+  function startTargeting(card: AnyCard) {
     if (card.type !== 'action' && card.type !== 'rent') return null;
 
     let steps: TargetingStep[] = [];
@@ -155,24 +166,14 @@ export function Game() {
             { type: 'select_my_card', label: 'Choisis ta propriété à échanger' },
           ];
           break;
-        case 'house':
-          steps = [{ type: 'select_rent_color', label: 'Choisis le set pour la maison' }];
-          break;
-        case 'hotel':
-          steps = [{ type: 'select_rent_color', label: 'Choisis le set pour l\'hôtel' }];
-          break;
         default:
           return null;
       }
-    } else if (card.type === 'rent') {
-      if (card.colors === 'all') {
-        steps = [
-          { type: 'select_rent_color', label: 'Choisis la couleur du loyer' },
-          { type: 'select_player', label: 'Choisis le joueur (loyer universel = 1 joueur)' },
-        ];
-      } else {
-        steps = [{ type: 'select_rent_color', label: 'Choisis la couleur du loyer' }];
-      }
+    } else if (card.type === 'rent' && card.colors === 'all') {
+      steps = [
+        { type: 'select_rent_color', label: 'Choisis la couleur du loyer' },
+        { type: 'select_player', label: 'Choisis le joueur qui paye' },
+      ];
     }
 
     if (steps.length === 0) return null;
@@ -182,10 +183,34 @@ export function Game() {
       actionType: card.type === 'action' ? card.actionType : 'rent',
       steps,
       currentStep: 0,
-      dtrCardIds,
     };
     setTargeting(state);
     return state;
+  }
+
+  /** Rent with its color already known; asks for a player (wild) and/or Double the Rent. */
+  function startRent(card: AnyCard, color: PropertyColor, opts: { targetPlayerId?: string; dtrCardIds?: string[] } = {}) {
+    if (card.type !== 'rent') return;
+    const needsPlayer = card.colors === 'all' && !opts.targetPlayerId;
+    const canDouble = dtrCards(card.id).length > 0 && !opts.dtrCardIds;
+    if (!needsPlayer && !canDouble) {
+      playCardSimple(card, {
+        color,
+        ...(opts.targetPlayerId ? { targetPlayerId: opts.targetPlayerId } : {}),
+        ...(opts.dtrCardIds?.length ? { doubleTheRentCardIds: opts.dtrCardIds } : {}),
+      });
+      return;
+    }
+    setSelectedCardId(card.id);
+    setTargeting({
+      cardId: card.id,
+      actionType: 'rent',
+      steps: needsPlayer ? [{ type: 'select_player', label: 'Choisis le joueur qui paye' }] : [],
+      currentStep: 0,
+      selectedColor: color,
+      selectedPlayerId: opts.targetPlayerId,
+      dtrCardIds: opts.dtrCardIds ?? [],
+    });
   }
 
   function advanceTargeting(update: Partial<TargetingState>) {
@@ -220,6 +245,14 @@ export function Game() {
     }
   }
 
+  function toggleTargetingDtr(cardId: string) {
+    setTargeting(prev => {
+      if (!prev) return prev;
+      const ids = prev.dtrCardIds ?? [];
+      return { ...prev, dtrCardIds: ids.includes(cardId) ? ids.filter(id => id !== cardId) : [...ids, cardId] };
+    });
+  }
+
   function confirmTargeting() {
     if (!targeting) return;
     const opts: Record<string, any> = {};
@@ -240,10 +273,6 @@ export function Game() {
         opts.targetPlayerId = targeting.selectedPlayerId;
         opts.targetCardId = targeting.selectedCardId;
         opts.offeredCardId = targeting.selectedMyCardId;
-        break;
-      case 'house':
-      case 'hotel':
-        opts.color = targeting.selectedColor;
         break;
       case 'rent':
         opts.color = targeting.selectedColor;
@@ -266,10 +295,9 @@ export function Game() {
     setReactionBarOpen(false);
   }
 
-  // ─── Card click ────────────────────────────────────────────────────
+  // ─── Card play ─────────────────────────────────────────────────────
 
   function handleCardClick(card: AnyCard) {
-    if (reorderMode) return;
     if (targeting) { cancelTargeting(); return; }
     if (isDiscardPhase) {
       socket.emit('game:discard', { cardIds: [card.id] });
@@ -279,23 +307,36 @@ export function Game() {
     setSelectedCardId(card.id === selectedCardId ? null : card.id);
   }
 
-  function handleHandCardClick(card: AnyCard, index: number) {
-    if (swapMode !== null) {
-      if (swapMode === -1) {
-        setSwapMode(index);
-      } else {
-        if (swapMode !== index) reorderHand(swapMode, index);
-        setSwapMode(null);
-      }
-      return;
-    }
-    handleCardClick(card);
-  }
-
   function playCardSimple(card: AnyCard, opts: Record<string, any> = {}) {
     socket.emit('game:play-card', { cardId: card.id, ...opts });
     setSelectedCardId(null);
     setTargeting(null);
+  }
+
+  function pickColor(options: ColorOption[], label: string, then: (color: PropertyColor) => void) {
+    const usable = options.filter(o => !o.disabled);
+    if (usable.length === 1) { then(usable[0].color); return; }
+    if (usable.length === 0) return;
+    setColorPicker({ options, label, resolve: (c) => { setColorPicker(null); then(c); } });
+  }
+
+  // ─── Wildcards already on the table ────────────────────────────────
+
+  function rearrange(card: AnyCard, toColor: PropertyColor) {
+    socket.emit('game:rearrange', { cardId: card.id, toColor });
+  }
+
+  function handleWildcardClick(card: AnyCard, fromColor: PropertyColor) {
+    if (card.type !== 'property_wildcard') return;
+    if (card.colors !== 'all') {
+      rearrange(card, card.colors[0] === fromColor ? card.colors[1] : card.colors[0]);
+      return;
+    }
+    setColorPicker({
+      options: wildcardOptions(card, mySets, fromColor),
+      label: 'Déplacer le joker vers…',
+      resolve: (c) => { setColorPicker(null); rearrange(card, c); },
+    });
   }
 
   // ─── My-area targeting handlers ────────────────────────────────────
@@ -314,30 +355,70 @@ export function Game() {
 
   // ─── Drag and Drop ─────────────────────────────────────────────────
 
+  /** Color drop panels shown over my properties for the card being dragged. */
+  function dropOverlayFor(info: DragInfo | null): { title: string; options: ColorOption[]; empty?: string } | null {
+    if (!info) return null;
+    const { card, source, fromColor } = info;
+    if (source === 'table') {
+      return canRearrange ? { title: 'Déplacer le joker', options: wildcardOptions(card, mySets, fromColor) } : null;
+    }
+    if (!isActionPhase) return null;
+    if (card.type === 'rent') {
+      const options = rentOptions(card, mySets);
+      const none = options.every(o => o.disabled);
+      return {
+        title: none ? 'Aucune propriété pour ce loyer' : 'Dépose sur la couleur à réclamer',
+        options,
+        empty: 'Dépose-le dans ta banque pour le garder en argent',
+      };
+    }
+    if (card.type === 'property_wildcard') {
+      return { title: 'Poser le joker en…', options: wildcardOptions(card, mySets) };
+    }
+    if (card.type === 'action' && (card.actionType === 'house' || card.actionType === 'hotel')) {
+      return {
+        title: card.actionType === 'house' ? 'Poser la maison sur…' : 'Poser l\'hôtel sur…',
+        options: buildingOptions(card, mySets),
+        empty: card.actionType === 'house' ? 'Il faut un set complet sans maison' : 'Il faut un set complet avec maison',
+      };
+    }
+    return null;
+  }
+
   function handleDragStart(event: DragStartEvent) {
-    if (reorderMode) return;
-    const card = event.active.data.current?.card as AnyCard | undefined;
-    if (card) setDraggedCard(card);
+    const data = event.active.data.current as DragInfo | undefined;
+    if (data?.card) setDragged({ card: data.card, source: data.source, fromColor: data.fromColor });
+    setDragInHand(data?.source === 'hand');
+    setSelectedCardId(null);
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    if (dragged?.source !== 'hand' || !event.over) return;
+    setDragInHand(handOrder.includes(String(event.over.id)));
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    if (reorderMode) {
-      const { active, over } = event;
-      if (!over || active.id === over.id) return;
-      const oldIdx = handOrder.indexOf(active.id as string);
-      const newIdx = handOrder.indexOf(over.id as string);
-      if (oldIdx !== -1 && newIdx !== -1) reorderHand(oldIdx, newIdx);
+    setDragged(null);
+    const { active, over } = event;
+    const data = active.data.current as DragInfo | undefined;
+    if (!over || !data?.card) return;
+    const card = data.card;
+    const dropId = String(over.id);
+
+    // Reorder inside the hand: allowed at any time
+    if (data.source === 'hand' && handOrder.includes(dropId)) {
+      if (dropId !== active.id) reorderHand(handOrder.indexOf(String(active.id)), handOrder.indexOf(dropId));
       return;
     }
 
-    setDraggedCard(null);
-    const { active, over } = event;
-    if (!over || !isMyTurn || !gameState) return;
-    if (turnPhase !== 'action' && turnPhase !== 'discard') return;
+    if (!isMyTurn) return;
 
-    const card = active.data.current?.card as AnyCard | undefined;
-    if (!card) return;
-    const dropId = over.id as string;
+    // Wildcard already on the table
+    if (data.source === 'table') {
+      const toColor = over.data.current?.color as PropertyColor | undefined;
+      if (dropId.startsWith('color-') && toColor && toColor !== data.fromColor) rearrange(card, toColor);
+      return;
+    }
 
     // Discard phase: only discard pile accepts
     if (turnPhase === 'discard') {
@@ -347,44 +428,41 @@ export function Game() {
       }
       return;
     }
+    if (turnPhase !== 'action') return;
 
-    // Action phase
-    if (dropId === 'drop-bank') {
+    if (dropId.startsWith('color-')) {
+      const color = over.data.current?.color as PropertyColor;
+      if (card.type === 'rent') startRent(card, color);
+      else playCardSimple(card, { color });
+      return;
+    }
+
+    if (dropId === 'drop-bank' || dropId === 'drop-discard') {
+      if (card.type === 'property' || card.type === 'property_wildcard') return;
       playCardSimple(card, { asMoney: true });
       return;
     }
 
-    if (dropId === 'drop-property' || dropId === 'my-area') {
-      if (card.type === 'money') {
-        playCardSimple(card, { asMoney: true });
-        return;
-      }
-      if (card.type === 'property') {
-        playCardSimple(card);
-        return;
-      }
-      if (card.type === 'property_wildcard') {
-        setSelectedCardId(card.id);
-        setColorPicker({
-          colors: wildcardColors(card),
-          label: 'Choisis la couleur pour ce joker',
-          resolve: (color) => {
-            playCardSimple(card, { color });
-            setColorPicker(null);
-          },
+    if (dropId === 'drop-property') {
+      // Dropped on the zone but not on a color panel: resolve the color like a click would.
+      const needsColor = dropOverlayFor({ card, source: 'hand' });
+      if (needsColor) {
+        pickColor(needsColor.options, needsColor.title, (color) => {
+          if (card.type === 'rent') startRent(card, color);
+          else playCardSimple(card, { color });
         });
         return;
       }
+      if (card.type === 'money') { playCardSimple(card, { asMoney: true }); return; }
+      if (card.type === 'property') { playCardSimple(card); return; }
       if (card.type === 'action' && (card.actionType === 'pass_go' || card.actionType === 'its_my_birthday')) {
         playCardSimple(card);
         return;
       }
-      if (card.type === 'action' || card.type === 'rent') {
+      if (card.type === 'action') {
         setSelectedCardId(card.id);
         startTargeting(card);
-        return;
       }
-      playCardSimple(card, { asMoney: true });
       return;
     }
 
@@ -402,19 +480,14 @@ export function Game() {
         if (ts) setTargeting({ ...ts, selectedPlayerId: opponentId, currentStep: 1 });
         return;
       }
-      if (card.type === 'rent' && card.colors === 'all') {
-        setSelectedCardId(card.id);
-        const ts = startTargeting(card);
-        if (ts) setTargeting({ ...ts, selectedPlayerId: opponentId, currentStep: 0 });
+      if (card.type === 'rent') {
+        const target = card.colors === 'all' ? opponentId : undefined;
+        pickColor(rentOptions(card, mySets), 'Quelle couleur réclamer ?', (color) => startRent(card, color, { targetPlayerId: target }));
         return;
       }
-      playCardSimple(card, { asMoney: true });
-      return;
-    }
-
-    if (dropId === 'drop-discard') {
-      // In action phase, can't discard - just bank it
-      playCardSimple(card, { asMoney: true });
+      if (card.type === 'action' && card.actionType === 'its_my_birthday') {
+        playCardSimple(card);
+      }
     }
   }
 
@@ -429,10 +502,18 @@ export function Game() {
 
   const targetingCard = targeting ? hand.find(c => c.id === targeting.cardId) : undefined;
   const sourceName = gameState.players.find(p => p.id === gameState.pendingAction?.sourcePlayerId)?.name;
+  const overlay = dragInHand ? null : dropOverlayFor(dragged);
 
   return (
-    <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className={`game-screen ${draggedCard ? 'is-dragging' : ''} ${isDiscardPhase ? 'is-discarding' : ''}`}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collisionDetection}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => setDragged(null)}
+    >
+      <div className={`game-screen ${dragged && isMyTurn && !dragInHand ? 'is-dragging' : ''} ${isDiscardPhase ? 'is-discarding' : ''}`}>
 
         <AnimatePresence>
           {gameState.phase === 'finished' && (
@@ -535,22 +616,29 @@ export function Game() {
               <DropZone id="drop-property" className="my-zone my-properties-zone">
                 <div className="zone-head">
                   <h3>Mes propriétés</h3>
-                  <SetPips complete={me.propertySets.filter(s => s.isComplete).length} />
+                  <SetPips complete={mySets.filter(s => s.isComplete).length} />
+                  {canRearrange && mySets.some(s => s.cards.some(c => c.type === 'property_wildcard')) && (
+                    <span className="zone-hint hide-mobile">Clique un joker pour le retourner</span>
+                  )}
                 </div>
                 <div className="my-psets">
-                  {me.propertySets.map((set, i) => (
+                  {mySets.map((set, i) => (
                     <MyPropertySet
                       key={`${set.color}-${i}`}
                       set={set}
                       targeting={targeting}
-                      isMyTurn={isMyTurn}
+                      canRearrange={canRearrange}
                       onClickSet={handleMySetClick}
                       onClickCard={handleMyCardClick}
-                      mySets={me.propertySets}
+                      onWildcardClick={handleWildcardClick}
+                      mySets={mySets}
                     />
                   ))}
-                  {me.propertySets.length === 0 && <div className="zone-empty">Dépose tes propriétés ici</div>}
+                  {mySets.length === 0 && <div className="zone-empty">Dépose tes propriétés ici</div>}
                 </div>
+                <AnimatePresence>
+                  {overlay && <ColorDropOverlay key="color-drop" title={overlay.title} options={overlay.options} empty={overlay.empty} />}
+                </AnimatePresence>
               </DropZone>
 
               <DropZone id="drop-bank" className="my-zone my-bank-zone">
@@ -569,6 +657,8 @@ export function Game() {
               opponents={opponents}
               onConfirm={confirmTargeting}
               onCancel={cancelTargeting}
+              dtrCards={targeting.actionType === 'rent' ? dtrCards(targeting.cardId) : []}
+              onToggleDtr={toggleTargetingDtr}
             />
           )}
 
@@ -638,93 +728,61 @@ export function Game() {
         {chatOpen && <ChatPanel myId={myId} onClose={() => setChatOpen(false)} />}
 
         <div className={`player-hand-area ${isDiscardPhase ? 'discard-mode' : ''}`}>
-          {handVisible && (
-            <>
-              {hand.length > 1 && (
-                <div className="hand-sort-bar">
-                  <button className={`btn-sort ${swapMode !== null ? 'btn-sort-active' : ''}`} onClick={() => setSwapMode(swapMode !== null ? null : -1)} title="Cliquer deux cartes pour les échanger">
-                    &#8644; Déplacer
-                  </button>
-                  <button className="btn-sort" onClick={() => sortHand('type')}>Par type</button>
-                  <button className="btn-sort" onClick={() => sortHand('color')}>Par couleur</button>
-                  <button className="btn-sort" onClick={() => sortHand('value')}>Par valeur</button>
-                  {swapMode !== null && (
-                    <span className="swap-hint">
-                      {swapMode === -1 ? 'Clique sur la carte à déplacer' : 'Clique sur la destination'}
-                    </span>
-                  )}
-                </div>
-              )}
-              <div className={`hand ${reorderMode ? 'reorder-active' : ''}`}>
-                {reorderMode ? (
-                  <SortableContext items={handOrder} strategy={horizontalListSortingStrategy}>
-                    {sortedHand.map((card, i) => (
-                      <SortableCardInHand
-                        key={card.id}
-                        card={card}
-                        index={i}
-                        onClick={() => handleCardClick(card)}
-                      />
-                    ))}
-                  </SortableContext>
-                ) : (
-                  <AnimatePresence mode="popLayout">
-                    {sortedHand.map((card, i) => (
-                      <CardInHand
-                        key={card.id}
-                        card={card}
-                        index={i}
-                        selected={swapMode === i || (swapMode === null && card.id === selectedCardId)}
-                        onClick={() => handleHandCardClick(card, i)}
-                        isDragDisabled={!isMyTurn || (turnPhase !== 'action' && turnPhase !== 'discard')}
-                        discardMode={isDiscardPhase}
-                      />
-                    ))}
-                  </AnimatePresence>
-                )}
-                {hand.length === 0 && <div className="empty-text">Pas de cartes en main</div>}
-              </div>
-            </>
+          {reactionBarOpen && (
+            <div className="reaction-bar">
+              {REACTION_EMOJIS.map(emoji => (
+                <button key={emoji} className="reaction-btn" onClick={() => sendReaction(emoji)}>
+                  {emoji}
+                </button>
+              ))}
+            </div>
           )}
 
-          <div className="action-bar">
-            <div className="action-bar-left">
-              <button className="btn-icon" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'}>
-                {handVisible
-                  ? <><span className="hide-mobile">Cacher la main</span><span className="show-mobile">Cacher</span></>
-                  : <><span className="hide-mobile">Voir la main ({hand.length})</span><span className="show-mobile">Voir ({hand.length})</span></>}
-              </button>
-              {hand.length > 0 && (
-                <button className={`btn-icon ${reorderMode ? 'active' : ''}`} onClick={toggleReorderMode}>
-                  {reorderMode ? 'Terminer' : 'Réorganiser'}
-                </button>
-              )}
-              <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat">
-                &#128172;
-              </button>
-              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions">
-                &#128293;
-              </button>
+          {handVisible && (
+            <Hand
+              cards={sortedHand}
+              selectedId={selectedCardId}
+              freshIds={freshIds}
+              discardMode={isDiscardPhase}
+              onCardClick={handleCardClick}
+            />
+          )}
+
+          <div className="hand-bar">
+            <div className="hand-bar-sort">
+              {hand.length > 1 && handVisible && <HandSortControl value={handSort} onChange={setHandSort} />}
             </div>
 
-            <div className="action-bar-main">
-              {!reorderMode && isMyTurn && turnPhase === 'draw' && (
+            <div className="hand-bar-actions">
+              {isMyTurn && turnPhase === 'draw' && (
                 <button className="btn btn-primary btn-big" onClick={() => socket.emit('game:draw')}>
                   Piocher {hand.length === 0 ? '5' : '2'} cartes
                 </button>
               )}
 
-              {!reorderMode && isMyTurn && turnPhase === 'action' && selectedCard && !targeting && (
+              {isActionPhase && selectedCard && !targeting && (
                 <QuickActions
                   card={selectedCard}
-                  hand={hand}
+                  hand={hand.filter(c => c.id !== selectedCard.id)}
+                  mySets={mySets}
                   actionsRemaining={gameState.actionsRemaining}
                   onPlay={(opts) => playCardSimple(selectedCard, opts)}
-                  onStartTargeting={(dtrCardIds) => startTargeting(selectedCard, dtrCardIds)}
+                  onStartTargeting={() => startTargeting(selectedCard)}
+                  onWildRent={(color, dtrCardIds) => startRent(selectedCard, color, { dtrCardIds })}
                 />
               )}
 
-              {!reorderMode && isMyTurn && turnPhase === 'action' && (
+              {isActionPhase && !selectedCard && !targeting && (
+                <span className="waiting-hint hide-mobile">Glisse une carte sur la table pour la jouer, ou dans ta main pour la ranger</span>
+              )}
+
+              {!isMyTurn && !pendingForMe && (
+                <span className="waiting-hint">En attente de {currentPlayer?.name}…</span>
+              )}
+            </div>
+
+            <div className="hand-bar-tools">
+              {isActionPhase && (
                 <button className="btn btn-secondary btn-end-turn" onClick={() => {
                   if (hand.length > 7 && gameState.actionsRemaining > 0) {
                     setShowDiscardConfirm(true);
@@ -735,22 +793,17 @@ export function Game() {
                   Fin du tour
                 </button>
               )}
-
-              {!isMyTurn && !pendingForMe && (
-                <span className="waiting-hint">En attente de {currentPlayer?.name}…</span>
-              )}
+              <button className="btn-icon" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'}>
+                {handVisible ? 'Cacher' : `Main (${hand.length})`}
+              </button>
+              <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat">
+                &#128172;
+              </button>
+              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions">
+                &#128293;
+              </button>
             </div>
           </div>
-
-          {reactionBarOpen && (
-            <div className="reaction-bar">
-              {REACTION_EMOJIS.map(emoji => (
-                <button key={emoji} className="reaction-btn" onClick={() => sendReaction(emoji)}>
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {showDiscardConfirm && (
@@ -781,15 +834,15 @@ export function Game() {
 
         {colorPicker && (
           <ColorPicker
-            colors={colorPicker.colors}
+            options={colorPicker.options}
             label={colorPicker.label}
             onPick={colorPicker.resolve}
             onCancel={() => setColorPicker(null)}
           />
         )}
 
-        <DragOverlay>
-          {!reorderMode && draggedCard ? <CardGhost card={draggedCard} /> : null}
+        <DragOverlay dropAnimation={null}>
+          {dragged ? <CardGhost card={dragged.card} activeColor={dragged.fromColor} /> : null}
         </DragOverlay>
       </div>
     </DndContext>

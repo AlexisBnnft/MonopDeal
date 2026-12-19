@@ -1,47 +1,43 @@
 import { useState } from 'react';
 import {
-  COLOR_HEX, COLOR_NAMES, PROPERTY_COLORS, displayName,
-  type AnyCard, type PropertyColor, type RentCard,
+  COLOR_HEX, displayName,
+  type AnyCard, type PropertyColor, type PropertySet, type RentCard,
 } from '@monopoly-deal/shared';
 import { inkOn } from '../cards/Card.tsx';
+import { buildingOptions, rentOptions, wildcardOptions, type ColorOption } from './playOptions.ts';
 
 type PlayOpts = Record<string, unknown>;
 
-export function wildcardColors(card: AnyCard): PropertyColor[] {
-  if (card.type !== 'property_wildcard') return [];
-  return card.colors === 'all' ? [...PROPERTY_COLORS] : [...card.colors];
-}
-
-export function ColorButton({ color, onClick }: { color: PropertyColor; onClick: () => void }) {
+export function OptionButton({ option, onClick }: { option: ColorOption; onClick: () => void }) {
   return (
     <button
       className="btn btn-color"
-      style={{ background: COLOR_HEX[color], color: inkOn(color) }}
+      style={{ background: COLOR_HEX[option.color], color: inkOn(option.color) }}
+      disabled={option.disabled}
       onClick={onClick}
+      title={option.disabled ? option.detail : undefined}
     >
-      {COLOR_NAMES[color]}
+      {option.label}
+      <span className="btn-color-detail">{option.detail}</span>
     </button>
   );
 }
 
 /** Context actions for the selected card in hand (click-based play). */
-export function QuickActions({ card, hand, actionsRemaining, onPlay, onStartTargeting }: {
+export function QuickActions({ card, hand, mySets, actionsRemaining, onPlay, onStartTargeting, onWildRent }: {
   card: AnyCard;
   hand: AnyCard[];
+  mySets: PropertySet[];
   actionsRemaining: number;
   onPlay: (opts: PlayOpts) => void;
-  onStartTargeting: (dtrCardIds?: string[]) => void;
+  onStartTargeting: () => void;
+  /** Wild rent: color chosen, a player still has to be picked. */
+  onWildRent: (color: PropertyColor, dtrCardIds: string[]) => void;
 }) {
   const canBank = card.type !== 'property' && card.type !== 'property_wildcard';
 
   return (
     <div className="card-actions">
-      {canBank && (
-        <button className="btn btn-bank" onClick={() => onPlay({ asMoney: true })}>
-          Banquer ({card.value}M)
-        </button>
-      )}
-
       {card.type === 'property' && (
         <button className="btn btn-primary" onClick={() => onPlay({})}>
           Poser {displayName(card)}
@@ -51,8 +47,8 @@ export function QuickActions({ card, hand, actionsRemaining, onPlay, onStartTarg
       {card.type === 'property_wildcard' && (
         <div className="action-group">
           <span className="action-group-label">Poser en</span>
-          {wildcardColors(card).map(c => (
-            <ColorButton key={c} color={c} onClick={() => onPlay({ color: c })} />
+          {wildcardOptions(card, mySets).map(o => (
+            <OptionButton key={o.color} option={o} onClick={() => onPlay({ color: o.color })} />
           ))}
         </div>
       )}
@@ -73,58 +69,80 @@ export function QuickActions({ card, hand, actionsRemaining, onPlay, onStartTarg
         <span className="hint">Se joue avec une carte Loyer</span>
       )}
 
-      {card.type === 'action' && ['debt_collector', 'deal_breaker', 'sly_deal', 'forced_deal', 'house', 'hotel'].includes(card.actionType) && (
-        <button className="btn btn-primary" onClick={() => onStartTargeting()}>
+      {card.type === 'action' && ['debt_collector', 'deal_breaker', 'sly_deal', 'forced_deal'].includes(card.actionType) && (
+        <button className="btn btn-primary" onClick={onStartTargeting}>
           {card.actionType === 'debt_collector' ? 'Choisir la cible' :
            card.actionType === 'deal_breaker' ? 'Choisir le set à voler' :
-           card.actionType === 'sly_deal' ? 'Choisir la propriété' :
-           card.actionType === 'forced_deal' ? 'Échanger' :
-           card.actionType === 'house' ? 'Placer la maison' : 'Placer l\'hôtel'}
+           card.actionType === 'sly_deal' ? 'Choisir la propriété' : 'Échanger'}
         </button>
       )}
 
+      {card.type === 'action' && (card.actionType === 'house' || card.actionType === 'hotel') && (() => {
+        const options = buildingOptions(card, mySets);
+        if (options.length === 0) {
+          return <span className="hint">{card.actionType === 'house' ? 'Il faut un set complet sans maison' : 'Il faut un set complet avec maison'}</span>;
+        }
+        return options.map(o => (
+          <OptionButton key={o.color} option={o} onClick={() => onPlay({ color: o.color })} />
+        ));
+      })()}
+
       {card.type === 'rent' && (
-        <RentQuickAction card={card} hand={hand} actionsRemaining={actionsRemaining} onStartTargeting={onStartTargeting} />
+        <RentQuickAction card={card} hand={hand} mySets={mySets} actionsRemaining={actionsRemaining} onPlay={onPlay} onWildRent={onWildRent} />
+      )}
+
+      {canBank && (
+        <button className="btn btn-bank" onClick={() => onPlay({ asMoney: true })}>
+          Banquer ({card.value}M)
+        </button>
       )}
     </div>
   );
 }
 
-function RentQuickAction({ card, hand, actionsRemaining, onStartTargeting }: {
+function RentQuickAction({ card, hand, mySets, actionsRemaining, onPlay, onWildRent }: {
   card: RentCard;
   hand: AnyCard[];
+  mySets: PropertySet[];
   actionsRemaining: number;
-  onStartTargeting: (dtrCardIds?: string[]) => void;
+  onPlay: (opts: PlayOpts) => void;
+  onWildRent: (color: PropertyColor, dtrCardIds: string[]) => void;
 }) {
   const [selectedDtr, setSelectedDtr] = useState<string[]>([]);
 
-  const dtrCards = hand.filter(c =>
-    c.id !== card.id && c.type === 'action' && c.actionType === 'double_the_rent'
-  );
+  const dtrCards = hand.filter(c => c.type === 'action' && c.actionType === 'double_the_rent');
   const maxDtr = Math.min(dtrCards.length, actionsRemaining - 1);
+  const options = rentOptions(card, mySets, 2 ** selectedDtr.length);
+  const isWild = card.colors === 'all';
+
+  if (options.every(o => o.disabled)) {
+    return <span className="hint">Aucune propriété pour ce loyer</span>;
+  }
 
   return (
     <>
-      <button className="btn btn-primary" onClick={() => onStartTargeting(selectedDtr)}>
-        Réclamer le loyer{selectedDtr.length > 0 ? ` (x${2 ** selectedDtr.length})` : ''}
-      </button>
-      {maxDtr > 0 && (
-        <div className="dtr-options">
-          {dtrCards.slice(0, maxDtr).map(c => (
-            <label key={c.id} className={`dtr-option ${selectedDtr.includes(c.id) ? 'selected' : ''}`}>
-              <input
-                type="checkbox"
-                checked={selectedDtr.includes(c.id)}
-                onChange={(e) => {
-                  if (e.target.checked) setSelectedDtr([...selectedDtr, c.id]);
-                  else setSelectedDtr(selectedDtr.filter(id => id !== c.id));
-                }}
-              />
-              Loyer Double (x2)
-            </label>
-          ))}
-        </div>
-      )}
+      {options.map(o => (
+        <OptionButton
+          key={o.color}
+          option={o}
+          onClick={() => {
+            if (isWild) onWildRent(o.color, selectedDtr);
+            else onPlay({ color: o.color, ...(selectedDtr.length ? { doubleTheRentCardIds: selectedDtr } : {}) });
+          }}
+        />
+      ))}
+      {maxDtr > 0 && dtrCards.slice(0, maxDtr).map(c => {
+        const on = selectedDtr.includes(c.id);
+        return (
+          <button
+            key={c.id}
+            className={`dtr-toggle ${on ? 'on' : ''}`}
+            onClick={() => setSelectedDtr(on ? selectedDtr.filter(id => id !== c.id) : [...selectedDtr, c.id])}
+          >
+            {on ? 'Loyer Double activé' : '+ Loyer Double'}
+          </button>
+        );
+      })}
     </>
   );
 }

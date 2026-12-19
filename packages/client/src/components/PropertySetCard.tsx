@@ -1,7 +1,8 @@
 import { motion, AnimatePresence } from 'framer-motion';
+import { useDraggable } from '@dnd-kit/core';
 import {
   COLOR_HEX, COLOR_NAMES, SET_SIZE, RENT_VALUES,
-  type PropertySet, type PropertyColor,
+  type AnyCard, type PropertySet, type PropertyColor,
 } from '@monopoly-deal/shared';
 import { Card } from './cards/Card.tsx';
 
@@ -14,11 +15,14 @@ interface Props {
   onClickCard?: (cardId: string) => void;
   onClickSet?: (color: PropertyColor) => void;
   selectableCardIds?: Set<string>;
+  /** My own wildcards: click to flip / pick a color, drag to another set. */
+  wildcardsInteractive?: boolean;
+  onWildcardClick?: (card: AnyCard, setColor: PropertyColor) => void;
 }
 
 export function PropertySetCard({
   set, compact, targetable, highlighted, dimmed,
-  onClickCard, onClickSet, selectableCardIds,
+  onClickCard, onClickSet, selectableCardIds, wildcardsInteractive, onWildcardClick,
 }: Props) {
   const needed = SET_SIZE[set.color];
   const properties = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard');
@@ -59,23 +63,30 @@ export function PropertySetCard({
         <AnimatePresence>
           {properties.map((c, i) => {
             const isSelectable = selectableCardIds?.has(c.id);
+            const isWild = c.type === 'property_wildcard';
+            const interactiveWild = isWild && wildcardsInteractive && !isSelectable;
             return (
               <motion.div
                 key={c.id}
                 layoutId={c.id}
-                initial={{ y: -20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
+                initial={isWild ? { y: -10, opacity: 0, rotate: -180 } : { y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1, rotate: 0 }}
                 exit={{ y: 20, opacity: 0, transition: { duration: 0.2 } }}
                 transition={{ type: 'spring', stiffness: 500, damping: 30, delay: i * 0.03 }}
-                className={`pset-card ${isSelectable ? 'pset-card-selectable' : ''}`}
+                className={`pset-card ${isSelectable ? 'pset-card-selectable' : ''} ${interactiveWild ? 'pset-card-wild' : ''}`}
                 onClick={(e) => {
                   if (isSelectable && onClickCard) {
                     e.stopPropagation();
                     onClickCard(c.id);
+                  } else if (interactiveWild && onWildcardClick) {
+                    e.stopPropagation();
+                    onWildcardClick(c, set.color);
                   }
                 }}
               >
-                <Card card={c} size={size} activeColor={set.color} />
+                {interactiveWild
+                  ? <DraggableWildcard card={c} setColor={set.color} size={size} />
+                  : <Card card={c} size={size} activeColor={set.color} />}
               </motion.div>
             );
           })}
@@ -111,5 +122,25 @@ export function PropertySetCard({
         )}
       </AnimatePresence>
     </motion.div>
+  );
+}
+
+function DraggableWildcard({ card, setColor, size }: { card: AnyCard; setColor: PropertyColor; size: 'xs' | 'sm' }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `table-${card.id}`,
+    data: { source: 'table', card, fromColor: setColor },
+  });
+  const isDuo = card.type === 'property_wildcard' && card.colors !== 'all';
+  return (
+    <div
+      ref={setNodeRef}
+      className={`table-wild ${isDragging ? 'dragging' : ''}`}
+      title={isDuo ? 'Clique pour retourner le joker, ou glisse-le vers un autre set' : 'Clique ou glisse pour changer la couleur du joker'}
+      {...attributes}
+      {...listeners}
+    >
+      <Card card={card} size={size} activeColor={setColor} title="" />
+      <span className="table-wild-badge" aria-hidden>{isDuo ? '\u21BB' : '\u21C4'}</span>
+    </div>
   );
 }

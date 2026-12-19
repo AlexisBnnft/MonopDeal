@@ -140,7 +140,12 @@ export interface Player {
   id: string;
   name: string;
   handCount: number;
+  /** Contenu de la banque : plein pour le joueur concerné, vide pour les autres (confidentialité, règle 6.1). Utiliser bankTotal/bankCount pour l'affichage adverse. */
   bank: AnyCard[];
+  bankTotal: number;
+  bankCount: number;
+  /** Maisons/Hôtels orphelins posés devant le joueur (règle 8.4). */
+  orphans: AnyCard[];
   propertySets: PropertySet[];
   connected: boolean;
 }
@@ -176,10 +181,14 @@ export interface GameState {
   actionsRemaining: number;
   turnPhase: TurnPhase;
   drawPileCount: number;
+  /** Nombre total de cartes dans la défausse (discardPile ne contient que les 3 dernières). */
+  discardPileCount: number;
   discardPile: AnyCard[];
   phase: GamePhase;
   winnerId?: string;
   turnNumber: number;
+  /** Epoch ms de la deadline du timer en cours (tour ou réponse à une action), null si pas de timer. */
+  turnEndsAt: number | null;
   pendingAction: PendingAction | null;
   lastAction?: string;
 }
@@ -216,7 +225,7 @@ export const REACTION_EMOJIS = ['😂', '💀', '🔥', '😤', '🤡', '👑', 
 export interface ClientEvents {
   'room:create': (data: { playerName: string; roomName: string }) => void;
   'room:join': (data: { playerName: string; roomId: string }) => void;
-  'room:rejoin': (data: { playerName: string; roomId: string }) => void;
+  'room:rejoin': (data: { playerName: string; roomId: string; playerToken?: string }) => void;
   'room:leave': () => void;
   'game:start': () => void;
   'game:draw': () => void;
@@ -245,6 +254,8 @@ export interface ServerEvents {
   'room:rejoined': (room: RoomInfo) => void;
   'room:updated': (room: RoomInfo) => void;
   'room:left': () => void;
+  /** Token secret de réjoin, envoyé uniquement au socket concerné. */
+  'room:token': (data: { roomId: string; playerToken: string }) => void;
   'rooms:list': (rooms: RoomInfo[]) => void;
   'game:state': (state: GameState) => void;
   'game:hand': (hand: AnyCard[]) => void;

@@ -1,63 +1,84 @@
 import { v4 as uuid } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import type { RoomInfo, GameState, AnyCard, PropertyColor } from '@monopoly-deal/shared';
 import { GameEngine } from '../game/GameEngine.js';
+
+interface RoomPlayer {
+  socketId: string;
+  name: string;
+  connected: boolean;
+  /** Token secret de réjoin, associé au joueur (survit au changement de socketId). */
+  playerToken: string;
+}
 
 interface Room {
   id: string;
   name: string;
   hostId: string;
-  players: Map<string, { socketId: string; name: string; connected: boolean }>;
+  players: Map<string, RoomPlayer>;
   maxPlayers: number;
   game: GameEngine | null;
 }
+
+export type RejoinResult =
+  | { ok: true; room: RoomInfo }
+  | { ok: false; reason: 'room_not_found' | 'player_not_found' | 'invalid_token' };
 
 class RoomManager {
   private rooms = new Map<string, Room>();
   private socketToRoom = new Map<string, string>();
 
-  createRoom(socketId: string, playerName: string, roomName: string): RoomInfo {
+  createRoom(socketId: string, playerName: string, roomName: string): { room: RoomInfo; playerToken: string } {
     const roomId = uuid().slice(0, 6).toUpperCase();
+    const playerToken = randomUUID();
 
     const room: Room = {
       id: roomId,
       name: roomName,
       hostId: socketId,
-      players: new Map([[socketId, { socketId, name: playerName, connected: true }]]),
+      players: new Map([[socketId, { socketId, name: playerName, connected: true, playerToken }]]),
       maxPlayers: 5,
       game: null,
     };
 
     this.rooms.set(roomId, room);
     this.socketToRoom.set(socketId, roomId);
-    return this.getRoomInfo(roomId)!;
+    return { room: this.getRoomInfo(roomId)!, playerToken };
   }
 
-  joinRoom(socketId: string, playerName: string, roomId: string): RoomInfo | null {
+  joinRoom(socketId: string, playerName: string, roomId: string): { room: RoomInfo; playerToken: string } | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
     if (room.players.size >= room.maxPlayers) return null;
     if (room.game) return null; // Can't join mid-game
 
-    room.players.set(socketId, { socketId, name: playerName, connected: true });
+    const playerToken = randomUUID();
+    room.players.set(socketId, { socketId, name: playerName, connected: true, playerToken });
     this.socketToRoom.set(socketId, roomId);
-    return this.getRoomInfo(roomId)!;
+    return { room: this.getRoomInfo(roomId)!, playerToken };
   }
 
-  rejoinRoom(socketId: string, playerName: string, roomId: string): RoomInfo | null {
+  rejoinRoom(socketId: string, playerName: string, roomId: string, playerToken?: string): RejoinResult {
     const room = this.rooms.get(roomId);
-    if (!room) return null;
+    if (!room) return { ok: false, reason: 'room_not_found' };
 
-    // Find a disconnected player with the same name
+    // Find a disconnected player with the same name AND a matching token
     let oldSocketId: string | null = null;
+    let nameMatch = false;
     for (const [id, p] of room.players.entries()) {
       if (p.name === playerName && !p.connected) {
-        oldSocketId = id;
-        break;
+        nameMatch = true;
+        if (playerToken && p.playerToken === playerToken) {
+          oldSocketId = id;
+          break;
+        }
       }
     }
-    if (!oldSocketId) return null;
+    if (!oldSocketId) {
+      return { ok: false, reason: nameMatch ? 'invalid_token' : 'player_not_found' };
+    }
 
-    // Swap the old socket ID for the new one
+    // Swap the old socket ID for the new one (the token stays bound to the player)
     const playerData = room.players.get(oldSocketId)!;
     room.players.delete(oldSocketId);
     playerData.socketId = socketId;
@@ -78,7 +99,7 @@ class RoomManager {
       room.game.replacePlayerId(oldSocketId, socketId);
     }
 
-    return this.getRoomInfo(roomId)!;
+    return { ok: true, room: this.getRoomInfo(roomId)! };
   }
 
   leaveRoom(socketId: string): { roomId: string; room: RoomInfo | null } | null {
@@ -136,13 +157,18 @@ class RoomManager {
       })),
       maxPlayers: room.maxPlayers,
       phase: room.game
-        ? (room.game.getState().phase)
+        ? (room.game.getState(room.hostId).phase)
         : 'waiting',
     };
   }
 
   listRooms(): RoomInfo[] {
     return [...this.rooms.values()].map(r => this.getRoomInfo(r.id)!);
+  }
+
+  /** IDs des rooms ayant un jeu en cours (pour la boucle de timers). */
+  listGameRoomIds(): string[] {
+    return [...this.rooms.values()].filter(r => r.game !== null).map(r => r.id);
   }
 
   // ─── Game ───────────────────────────────────────────────────────────

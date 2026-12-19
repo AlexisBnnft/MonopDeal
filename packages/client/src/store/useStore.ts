@@ -98,9 +98,11 @@ export const useStore = create<Store>((set) => ({
   }),
 
   notifications: [],
-  addNotification: (msg) => set((s) => ({
-    notifications: [...s.notifications.slice(-29), msg],
-  })),
+  addNotification: (msg) => set((s) => {
+    // Dedupe identical consecutive messages
+    if (s.notifications[s.notifications.length - 1] === msg) return {};
+    return { notifications: [...s.notifications.slice(-29), msg] };
+  }),
 
   chatMessages: [],
   addChatMessage: (msg) => set((s) => ({

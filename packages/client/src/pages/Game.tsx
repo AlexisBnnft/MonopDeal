@@ -51,6 +51,13 @@ export function Game() {
     resolve: (color: PropertyColor) => void;
   } | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [discardSelection, setDiscardSelection] = useState<string[]>([]);
+  const [confirmDebtCollector, setConfirmDebtCollector] = useState<{
+    card: AnyCard;
+    targetPlayerId: string;
+    targetName: string;
+  } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [handVisible, setHandVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
@@ -71,6 +78,25 @@ export function Game() {
   useEffect(() => {
     if (gameState?.turnPhase === 'discard') setReorderMode(false);
   }, [gameState?.turnPhase]);
+
+  // Clear the discard multi-selection when leaving the discard phase
+  useEffect(() => {
+    if (gameState?.turnPhase !== 'discard') setDiscardSelection([]);
+  }, [gameState?.turnPhase]);
+
+  // Prune the discard selection when cards leave the hand
+  useEffect(() => {
+    setDiscardSelection(prev => prev.filter(id => hand.some(c => c.id === id)));
+  }, [hand]);
+
+  // Turn timer countdown, refreshed every second while a deadline exists
+  const turnEndsAt = gameState?.turnEndsAt ?? null;
+  useEffect(() => {
+    if (turnEndsAt == null) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [turnEndsAt]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -123,6 +149,7 @@ export function Game() {
   const handMap = new Map(hand.map(c => [c.id, c]));
   const sortedHand = handOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
   const topDiscard = gameState.discardPile[gameState.discardPile.length - 1];
+  const remainingMs = turnEndsAt != null ? Math.max(0, turnEndsAt - now) : null;
 
   // ─── Targeting logic ───────────────────────────────────────────────
 
@@ -138,8 +165,8 @@ export function Game() {
           break;
         case 'deal_breaker':
           steps = [
-            { type: 'select_player', label: 'Choisis un joueur avec un set complet' },
-            { type: 'select_complete_set', label: 'Choisis le set complet à voler' },
+            { type: 'select_player', label: 'Choisis un joueur à qui voler un set' },
+            { type: 'select_complete_set', label: 'Choisis le set à voler' },
           ];
           break;
         case 'sly_deal':
@@ -272,8 +299,10 @@ export function Game() {
     if (reorderMode) return;
     if (targeting) { cancelTargeting(); return; }
     if (isDiscardPhase) {
-      socket.emit('game:discard', { cardIds: [card.id] });
-      setSelectedCardId(null);
+      // Multi-select: a click toggles the selection, the banner button discards the batch.
+      // (Drag onto the discard pile still discards a single card.)
+      setDiscardSelection(prev =>
+        prev.includes(card.id) ? prev.filter(id => id !== card.id) : [...prev, card.id]);
       return;
     }
     setSelectedCardId(card.id === selectedCardId ? null : card.id);
@@ -393,7 +422,13 @@ export function Game() {
       if (!opponentId) return;
 
       if (card.type === 'action' && card.actionType === 'debt_collector') {
-        playCardSimple(card, { targetPlayerId: opponentId });
+        // Destructive instant play: ask for confirmation before emitting.
+        const target = gameState.players.find(p => p.id === opponentId);
+        setConfirmDebtCollector({
+          card,
+          targetPlayerId: opponentId,
+          targetName: target?.name ?? 'ce joueur',
+        });
         return;
       }
       if (card.type === 'action' && ['sly_deal', 'deal_breaker', 'forced_deal'].includes(card.actionType)) {
@@ -405,7 +440,14 @@ export function Game() {
       if (card.type === 'rent' && card.colors === 'all') {
         setSelectedCardId(card.id);
         const ts = startTargeting(card);
-        if (ts) setTargeting({ ...ts, selectedPlayerId: opponentId, currentStep: 0 });
+        // The target player was already chosen by the drop: remove the
+        // select_player step so picking the color goes straight to confirmation.
+        if (ts) setTargeting({
+          ...ts,
+          steps: ts.steps.filter(s => s.type !== 'select_player'),
+          selectedPlayerId: opponentId,
+          currentStep: 0,
+        });
         return;
       }
       playCardSimple(card, { asMoney: true });
@@ -460,7 +502,17 @@ export function Game() {
               </span>
             )}
           </div>
-          <div className="topbar-turn">Tour {gameState.turnNumber}</div>
+          <div className="topbar-turn">
+            Tour {gameState.turnNumber}
+            {remainingMs != null && (
+              <span
+                className={`turn-timer ${remainingMs <= 10000 ? 'turn-timer-low' : ''}`}
+                title="Temps restant"
+              >
+                {Math.floor(remainingMs / 60000)}:{String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, '0')}
+              </span>
+            )}
+          </div>
         </header>
 
         <LayoutGroup>
@@ -509,7 +561,7 @@ export function Game() {
                     )}
                   </AnimatePresence>
                 </div>
-                <div className="pile-label">Défausse <span className="pile-count">{gameState.discardPile.length}</span></div>
+                <div className="pile-label">Défausse <span className="pile-count">{gameState.discardPileCount ?? gameState.discardPile.length}</span></div>
               </DropZone>
             </div>
             <div className="notif-log">
@@ -551,6 +603,14 @@ export function Game() {
                   ))}
                   {me.propertySets.length === 0 && <div className="zone-empty">Dépose tes propriétés ici</div>}
                 </div>
+                {(me.orphans ?? []).length > 0 && (
+                  <div className="my-orphans">
+                    <span className="my-orphans-label">Orphelins</span>
+                    <div className="my-orphans-cards">
+                      {(me.orphans ?? []).map(c => <Card key={c.id} card={c} size="xs" />)}
+                    </div>
+                  </div>
+                )}
               </DropZone>
 
               <DropZone id="drop-bank" className="my-zone my-bank-zone">
@@ -604,7 +664,18 @@ export function Game() {
                 exit={{ y: 30, opacity: 0 }}
                 transition={{ duration: 0.25 }}
               >
-                <span>Défausse {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} : clique sur une carte ou glisse-la sur la défausse</span>
+                <span>Défausse {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} : clique sur les cartes pour les sélectionner, ou glisse-en une sur la défausse</span>
+                {discardSelection.length > 0 && (
+                  <button
+                    className="discard-banner-btn"
+                    onClick={() => {
+                      socket.emit('game:discard', { cardIds: discardSelection });
+                      setDiscardSelection([]);
+                    }}
+                  >
+                    Défausser la sélection ({discardSelection.length})
+                  </button>
+                )}
                 <span className="discard-banner-count">{hand.length}/7</span>
               </motion.div>
             )}
@@ -674,7 +745,7 @@ export function Game() {
                         key={card.id}
                         card={card}
                         index={i}
-                        selected={swapMode === i || (swapMode === null && card.id === selectedCardId)}
+                        selected={swapMode === i || (swapMode === null && (card.id === selectedCardId || (isDiscardPhase && discardSelection.includes(card.id))))}
                         onClick={() => handleHandCardClick(card, i)}
                         isDragDisabled={!isMyTurn || (turnPhase !== 'action' && turnPhase !== 'discard')}
                         discardMode={isDiscardPhase}
@@ -773,6 +844,31 @@ export function Game() {
                   socket.emit('game:end-turn');
                 }}>
                   Défausser quand même
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmDebtCollector && (
+          <div className="modal-overlay" onClick={() => setConfirmDebtCollector(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+              <div className="modal-title">Jouer Collecteur de dette sur {confirmDebtCollector.targetName} ?</div>
+              <p className="modal-sub">
+                {confirmDebtCollector.targetName} devra te payer 5M immédiatement. La carte sera consommée.
+              </p>
+              <div className="modal-actions">
+                <button className="btn btn-secondary" onClick={() => setConfirmDebtCollector(null)}>
+                  Annuler
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    playCardSimple(confirmDebtCollector.card, { targetPlayerId: confirmDebtCollector.targetPlayerId });
+                    setConfirmDebtCollector(null);
+                  }}
+                >
+                  Jouer la carte
                 </button>
               </div>
             </div>

@@ -12,20 +12,34 @@ function hasJustSayNo(hand: AnyCard[]) {
 
 export function JsnChainBar({ action }: { action: PendingAction }) {
   const hand = useStore(s => s.hand);
+  const gameState = useStore(s => s.gameState);
   const hasJSN = hasJustSayNo(hand);
-  const cancelled = action.jsnChain?.actionCancelled;
+  const myId = socket.id ?? '';
+  const chain = action.jsnChain;
+
+  const nameOf = (id?: string) =>
+    gameState?.players.find(p => p.id === id)?.name ?? 'Un adversaire';
+  const lastName = nameOf(chain?.lastPlayedBy);
+  const iAmSource = action.sourcePlayerId === myId;
+  const alreadyResponded = action.respondedPlayerIds.includes(myId);
+
+  // Clarify who is waiting for what in the Just Say No chain.
+  let title: string;
+  if (iAmSource) {
+    title = `${lastName} a dit « Non ! » à ton action — contre-attaquer avec un « Non ! » ?`;
+  } else if (alreadyResponded) {
+    title = `Ton « Non ! » a été contré par ${lastName} — relancer avec un « Non ! » ou laisser faire ?`;
+  } else {
+    title = `${lastName} a dit « Non ! » — contre-attaquer avec un « Non ! » ?`;
+  }
 
   return (
     <div className="dock-panel pending-bar">
-      <div className="dock-title">
-        {cancelled
-          ? 'Ton action a été annulée par un « Non ! ». Contre-attaquer ?'
-          : 'Ton « Non ! » a été contré. Contre-attaquer ?'}
-      </div>
+      <div className="dock-title">{title}</div>
       <div className="dock-actions">
         {hasJSN && (
           <button className="btn btn-danger" onClick={() => socket.emit('game:respond', { accept: true })}>
-            Non merci ! (contre)
+            Contre avec un « Non ! »
           </button>
         )}
         <button className="btn btn-secondary" onClick={() => socket.emit('game:respond', { accept: false })}>
@@ -79,6 +93,19 @@ export function PendingActionBar({ action, me, sourceName }: { action: PendingAc
   const toggle = (id: string) => setSelectedPayment(prev =>
     prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
 
+  // Greedy "pay exact": cheapest payable cards first until the amount is covered.
+  const payExact = () => {
+    const sorted = [...payable].sort((a, b) => a.card.value - b.card.value);
+    const ids: string[] = [];
+    let sum = 0;
+    for (const p of sorted) {
+      if (sum >= amount) break;
+      ids.push(p.card.id);
+      sum += p.card.value;
+    }
+    setSelectedPayment(ids);
+  };
+
   return (
     <div className="dock-panel pending-bar">
       <div className="dock-title">{actionLabels[action.type]}</div>
@@ -113,9 +140,14 @@ export function PendingActionBar({ action, me, sourceName }: { action: PendingAc
       )}
 
       <div className="dock-actions">
-        {needsPayment && cannotAfford && !allSelected && payable.length > 0 && (
+        {needsPayment && payable.length > 0 && !allSelected && (
           <button className="btn btn-secondary" onClick={() => setSelectedPayment(payable.map(p => p.card.id))}>
-            Tout sélectionner
+            Tout donner ({totalPayable}M)
+          </button>
+        )}
+        {needsPayment && payable.length > 0 && !cannotAfford && !allSelected && (
+          <button className="btn btn-secondary" onClick={payExact}>
+            Payer exact
           </button>
         )}
         <button

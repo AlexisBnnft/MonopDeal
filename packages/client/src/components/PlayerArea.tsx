@@ -51,7 +51,11 @@ export function PlayerArea({
   }
 
   const completeSets = player.propertySets.filter(s => s.isComplete).length;
-  const bankTotal = player.bank.reduce((s, c) => s + c.value, 0);
+  // The server sends bank: [] for opponents (confidentiality) and fills
+  // bankTotal/bankCount instead. Fall back to the local cards if not populated yet.
+  const bankTotal = player.bankTotal ?? player.bank.reduce((s, c) => s + c.value, 0);
+  const bankCount = player.bankCount ?? player.bank.length;
+  const isDealBreakerTargeting = targeting?.actionType === 'deal_breaker';
 
   const isActionSource = pendingAction?.sourcePlayerId === player.id;
   const mustRespond = pendingAction
@@ -105,7 +109,7 @@ export function PlayerArea({
       {collapsed && !isMe ? (
         <div className="seat-summary">
           <span className="seat-summary-stat">{player.handCount} en main</span>
-          <span className="seat-summary-stat">{bankTotal}M</span>
+          <span className="seat-summary-stat">{bankTotal}M ({bankCount} carte{bankCount > 1 ? 's' : ''})</span>
           {player.propertySets.map((s, i) => {
             const propCount = s.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
             return (
@@ -119,7 +123,18 @@ export function PlayerArea({
         <div className="seat-body">
           <div className="seat-stash">
             <HandBacks count={player.handCount} />
-            <BankPile cards={player.bank} size="xs" emptyLabel="Vide" />
+            {isMe ? (
+              <BankPile cards={player.bank} size="xs" emptyLabel="Vide" />
+            ) : (
+              // Opponents: hidden bank, show only the total and card count.
+              <div className="bank-pile bank-pile-xs bank-pile-masked" title="Contenu de la banque masqué">
+                <div className="bank-pile-head">
+                  <span className="bank-pile-label">Banque</span>
+                  <span className="bank-pile-total">{bankTotal}M</span>
+                  <span className="bank-pile-count">({bankCount} carte{bankCount > 1 ? 's' : ''})</span>
+                </div>
+              </div>
+            )}
           </div>
           <div className="seat-props">
             <AnimatePresence>
@@ -129,13 +144,13 @@ export function PlayerArea({
                   set={set}
                   compact
                   targetable={
-                    (isSetTargetable && set.isComplete) ||
+                    (isSetTargetable && (set.isComplete || isDealBreakerTargeting)) ||
                     (isCardTargetable && !set.isComplete && set.cards.length > 0) ||
                     false
                   }
                   highlighted={targeting?.selectedColor === set.color && (isSetTargetable || false)}
                   dimmed={
-                    (isSetTargetable && !set.isComplete) ||
+                    (isSetTargetable && !set.isComplete && !isDealBreakerTargeting) ||
                     (isCardTargetable && set.isComplete) ||
                     false
                   }

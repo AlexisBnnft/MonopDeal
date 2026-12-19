@@ -14,6 +14,15 @@ export function TargetingOverlay({ targeting, card, opponents, onConfirm, onCanc
   const step = targeting.steps[targeting.currentStep];
   const done = targeting.currentStep >= targeting.steps.length;
 
+  // Deal Breaker on a target without a complete set of the chosen color:
+  // the server consumes the card and it is wasted (règle 7.10) — warn the player.
+  const dealBreakerWasted = done
+    && targeting.actionType === 'deal_breaker'
+    && !!targeting.selectedColor
+    && !opponents
+      .find(p => p.id === targeting.selectedPlayerId)
+      ?.propertySets.some(s => s.color === targeting.selectedColor && s.isComplete);
+
   return (
     <div className="dock-panel targeting-bar">
       {card && <Card card={card} size="xs" className="targeting-card" />}
@@ -43,6 +52,11 @@ export function TargetingOverlay({ targeting, card, opponents, onConfirm, onCanc
           )}
         </div>
       </div>
+      {dealBreakerWasted && (
+        <div className="targeting-warning">
+          Attention : pas de set complet — la carte sera gâchée
+        </div>
+      )}
       <div className="dock-actions">
         {done && (
           <button className="btn btn-primary" onClick={onConfirm}>Confirmer</button>

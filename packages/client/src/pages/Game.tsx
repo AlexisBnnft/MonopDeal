@@ -5,7 +5,7 @@ import {
   PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
 import {
-  SortableContext, horizontalListSortingStrategy, arrayMove,
+  SortableContext, horizontalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { socket } from '../socket/index.ts';
@@ -22,7 +22,7 @@ import { TargetingOverlay, ColorPicker } from '../components/TargetingOverlay.ts
 import type { TargetingState, TargetingStep } from '../components/types.ts';
 
 export function Game() {
-  const { gameState, hand, notifications, currentRoom, chatMessages, floatingReactions, removeFloatingReaction, reorderHand, sortHand } = useStore();
+  const { gameState, hand, handOrder, notifications, currentRoom, chatMessages, floatingReactions, removeFloatingReaction, reorderHand, sortHand } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<TargetingState | null>(null);
   const [draggedCard, setDraggedCard] = useState<AnyCard | null>(null);
@@ -52,20 +52,8 @@ export function Game() {
     return () => clearTimeout(timer);
   }, [floatingReactions]);
   const [reorderMode, setReorderMode] = useState(false);
-  const [localHandOrder, setLocalHandOrder] = useState<string[]>([]);
   const [actionFlash, setActionFlash] = useState<string | null>(null);
   const prevPendingRef = useRef<PendingAction | null>(null);
-
-  // Sync localHandOrder with server hand: preserve existing order, append new, remove gone
-  useEffect(() => {
-    const serverIds = new Set(hand.map(c => c.id));
-    setLocalHandOrder(prev => {
-      const kept = prev.filter(id => serverIds.has(id));
-      const existing = new Set(kept);
-      const added = hand.filter(c => !existing.has(c.id)).map(c => c.id);
-      return [...kept, ...added];
-    });
-  }, [hand]);
 
   // Auto-disable reorder mode when entering discard phase
   useEffect(() => {
@@ -113,9 +101,9 @@ export function Game() {
 
   const jsnChainForMe = gameState.pendingAction?.jsnChain?.awaitingCounterFrom === myId;
 
-  // Build ordered hand from localHandOrder
+  // Build ordered hand from the local display order
   const handMap = new Map(hand.map(c => [c.id, c]));
-  const sortedHand = localHandOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
+  const sortedHand = handOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
 
   const toggleReorderMode = useCallback(() => {
     setReorderMode(prev => {
@@ -131,7 +119,7 @@ export function Game() {
 
   // ─── Targeting logic ───────────────────────────────────────────────
 
-  function startTargeting(card: AnyCard) {
+  function startTargeting(card: AnyCard, dtrCardIds?: string[]) {
     if (card.type !== 'action' && card.type !== 'rent') return null;
 
     let steps: TargetingStep[] = [];
@@ -187,6 +175,7 @@ export function Game() {
       actionType: card.type === 'action' ? card.actionType : 'rent',
       steps,
       currentStep: 0,
+      dtrCardIds,
     };
     setTargeting(state);
     return state;
@@ -337,12 +326,9 @@ export function Game() {
     if (reorderMode) {
       const { active, over } = event;
       if (!over || active.id === over.id) return;
-      setLocalHandOrder(prev => {
-        const oldIdx = prev.indexOf(active.id as string);
-        const newIdx = prev.indexOf(over.id as string);
-        if (oldIdx === -1 || newIdx === -1) return prev;
-        return arrayMove(prev, oldIdx, newIdx);
-      });
+      const oldIdx = handOrder.indexOf(active.id as string);
+      const newIdx = handOrder.indexOf(over.id as string);
+      if (oldIdx !== -1 && newIdx !== -1) reorderHand(oldIdx, newIdx);
       return;
     }
 
@@ -755,8 +741,8 @@ export function Game() {
               )}
               <div className={`hand ${reorderMode ? 'reorder-active' : ''}`}>
                 {reorderMode ? (
-                <SortableContext items={localHandOrder} strategy={horizontalListSortingStrategy}>
-                  {sortedHand.map(((card, i), i) => (
+                <SortableContext items={handOrder} strategy={horizontalListSortingStrategy}>
+                  {sortedHand.map((card, i) => (
                     <SortableCardInHand
                       key={card.id}
                       card={card}
@@ -836,7 +822,7 @@ export function Game() {
                 hand={hand}
                 actionsRemaining={gameState.actionsRemaining}
                 onPlay={(opts) => playCardSimple(selectedCard, opts)}
-                onStartTargeting={() => startTargeting(selectedCard)}
+                onStartTargeting={(dtrCardIds) => startTargeting(selectedCard, dtrCardIds)}
               />
             )}
 
@@ -1006,7 +992,7 @@ function QuickActions({ card, mySets, hand, actionsRemaining, onPlay, onStartTar
   hand: AnyCard[];
   actionsRemaining: number;
   onPlay: (opts: Record<string, any>) => void;
-  onStartTargeting: () => void;
+  onStartTargeting: (dtrCardIds?: string[]) => void;
 }) {
   const canBank = card.type !== 'property' && card.type !== 'property_wildcard';
 
@@ -1055,7 +1041,7 @@ function QuickActions({ card, mySets, hand, actionsRemaining, onPlay, onStartTar
       )}
 
       {card.type === 'action' && ['debt_collector', 'deal_breaker', 'sly_deal', 'forced_deal', 'house', 'hotel'].includes(card.actionType) && (
-        <button className="btn-action" onClick={onStartTargeting}>
+        <button className="btn-action" onClick={() => onStartTargeting()}>
           {card.actionType === 'debt_collector' ? 'Choisir la cible' :
            card.actionType === 'deal_breaker' ? 'Choisir le set a voler' :
            card.actionType === 'sly_deal' ? 'Choisir la propriete' :
@@ -1077,7 +1063,7 @@ function RentQuickAction({ card, mySets, hand, actionsRemaining, onPlay, onStart
   card: AnyCard & { colors: any }; mySets: PropertySet[];
   hand: AnyCard[]; actionsRemaining: number;
   onPlay: (opts: Record<string, any>) => void;
-  onStartTargeting: () => void;
+  onStartTargeting: (dtrCardIds?: string[]) => void;
 }) {
   const [selectedDtr, setSelectedDtr] = useState<string[]>([]);
 
@@ -1088,7 +1074,7 @@ function RentQuickAction({ card, mySets, hand, actionsRemaining, onPlay, onStart
 
   return (
     <>
-      <button className="btn-action" onClick={onStartTargeting}>
+      <button className="btn-action" onClick={() => onStartTargeting(selectedDtr)}>
         Reclamer le loyer
       </button>
       {maxDtr > 0 && (

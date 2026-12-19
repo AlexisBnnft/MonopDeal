@@ -20,6 +20,8 @@ interface Store {
   gameState: GameState | null;
   setGameState: (state: GameState | null) => void;
   hand: AnyCard[];
+  /** Local display order of the hand (card ids). Server order is ignored. */
+  handOrder: string[];
   setHand: (hand: AnyCard[]) => void;
   reorderHand: (fromIndex: number, toIndex: number) => void;
   sortHand: (by: 'type' | 'color' | 'value') => void;
@@ -65,15 +67,25 @@ export const useStore = create<Store>((set) => ({
   gameState: null,
   setGameState: (state) => set({ gameState: state }),
   hand: [],
-  setHand: (hand) => set({ hand }),
+  handOrder: [],
+  setHand: (hand) => set((s) => {
+    const ids = new Set(hand.map(c => c.id));
+    const kept = s.handOrder.filter(id => ids.has(id));
+    const keptSet = new Set(kept);
+    const added = hand.filter(c => !keptSet.has(c.id)).map(c => c.id);
+    return { hand, handOrder: [...kept, ...added] };
+  }),
   reorderHand: (fromIndex, toIndex) => set((s) => {
-    const newHand = [...s.hand];
-    const [card] = newHand.splice(fromIndex, 1);
-    newHand.splice(toIndex, 0, card);
-    return { hand: newHand };
+    const order = [...s.handOrder];
+    const [id] = order.splice(fromIndex, 1);
+    if (id === undefined) return {};
+    order.splice(toIndex, 0, id);
+    return { handOrder: order };
   }),
   sortHand: (by) => set((s) => {
-    const sorted = [...s.hand].sort((a, b) => {
+    const byId = new Map(s.hand.map(c => [c.id, c]));
+    const cards = s.handOrder.map(id => byId.get(id)).filter(Boolean) as AnyCard[];
+    const sorted = cards.sort((a, b) => {
       if (by === 'type') return (CARD_TYPE_ORDER[a.type] ?? 9) - (CARD_TYPE_ORDER[b.type] ?? 9);
       if (by === 'value') return b.value - a.value;
       // by color: group properties by color
@@ -82,7 +94,7 @@ export const useStore = create<Store>((set) => ({
       if (colorA !== colorB) return colorA.localeCompare(colorB);
       return (CARD_TYPE_ORDER[a.type] ?? 9) - (CARD_TYPE_ORDER[b.type] ?? 9);
     });
-    return { hand: sorted };
+    return { handOrder: sorted.map(c => c.id) };
   }),
 
   notifications: [],

@@ -1,8 +1,9 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  COLOR_HEX, COLOR_NAMES, SET_SIZE, RENT_VALUES, displayName,
+  COLOR_HEX, COLOR_NAMES, SET_SIZE, RENT_VALUES,
   type PropertySet, type PropertyColor,
 } from '@monopoly-deal/shared';
+import { Card } from './cards/Card.tsx';
 
 interface Props {
   set: PropertySet;
@@ -20,24 +21,28 @@ export function PropertySetCard({
   onClickCard, onClickSet, selectableCardIds,
 }: Props) {
   const needed = SET_SIZE[set.color];
-  const propCount = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
+  const properties = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard');
+  const buildings = set.cards.filter(c => c.type === 'action' && (c.actionType === 'house' || c.actionType === 'hotel'));
+  const propCount = properties.length;
 
   const rentIdx = Math.min(propCount, RENT_VALUES[set.color].length) - 1;
   let currentRent = rentIdx >= 0 ? RENT_VALUES[set.color][rentIdx] : 0;
   if (set.hasHouse) currentRent += 3;
   if (set.hasHotel) currentRent += 4;
 
-  const hasOrphanedHouse = !set.hasHouse && set.cards.some(c => c.type === 'action' && c.actionType === 'house');
-  const hasOrphanedHotel = !set.hasHotel && set.cards.some(c => c.type === 'action' && c.actionType === 'hotel');
+  const isOrphan = (actionType: string) =>
+    (actionType === 'house' && !set.hasHouse) || (actionType === 'hotel' && !set.hasHotel);
 
   const classes = [
-    'psc',
-    set.isComplete ? 'psc-complete' : '',
-    compact ? 'psc-compact' : '',
-    targetable ? 'psc-targetable' : '',
-    highlighted ? 'psc-highlighted' : '',
-    dimmed ? 'psc-dimmed' : '',
+    'pset',
+    set.isComplete ? 'pset-complete' : '',
+    compact ? 'pset-compact' : '',
+    targetable ? 'pset-targetable' : '',
+    highlighted ? 'pset-highlighted' : '',
+    dimmed ? 'pset-dimmed' : '',
   ].filter(Boolean).join(' ');
+
+  const size = compact ? 'xs' : 'sm';
 
   return (
     <motion.div
@@ -48,51 +53,54 @@ export function PropertySetCard({
       initial={{ scale: 0.9, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+      title={`${COLOR_NAMES[set.color]} — ${propCount}/${needed} — loyer ${currentRent}M`}
     >
-      <div className="psc-header">
-        <span className="psc-title">{COLOR_NAMES[set.color]}</span>
-        <span className="psc-count">{propCount}/{needed}</span>
-        {!compact && <span className="psc-rent">{currentRent}M</span>}
-      </div>
-      <div className="psc-stack">
+      <div className={`pset-cascade pset-cascade-${size}`}>
         <AnimatePresence>
-          {set.cards
-            .filter(c => c.type === 'property' || c.type === 'property_wildcard')
-            .map((c, i) => {
-              const isSelectable = selectableCardIds?.has(c.id);
-              return (
-                <motion.div
-                  key={c.id}
-                  layoutId={c.id}
-                  initial={{ x: -20, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  exit={{ x: 20, opacity: 0, transition: { duration: 0.2 } }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 30, delay: i * 0.03 }}
-                  className={`psc-card ${isSelectable ? 'psc-card-selectable' : ''}`}
-                  style={{ '--stack-idx': i } as React.CSSProperties}
-                  onClick={(e) => {
-                    if (isSelectable && onClickCard) {
-                      e.stopPropagation();
-                      onClickCard(c.id);
-                    }
-                  }}
-                  title={c.description}
-                >
-                  <span className="psc-card-name">{compact ? displayName(c).slice(0, 14) : displayName(c)}</span>
-                  {c.type === 'property_wildcard' && <span className="psc-wild">W</span>}
-                </motion.div>
-              );
-            })}
+          {properties.map((c, i) => {
+            const isSelectable = selectableCardIds?.has(c.id);
+            return (
+              <motion.div
+                key={c.id}
+                layoutId={c.id}
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 20, opacity: 0, transition: { duration: 0.2 } }}
+                transition={{ type: 'spring', stiffness: 500, damping: 30, delay: i * 0.03 }}
+                className={`pset-card ${isSelectable ? 'pset-card-selectable' : ''}`}
+                onClick={(e) => {
+                  if (isSelectable && onClickCard) {
+                    e.stopPropagation();
+                    onClickCard(c.id);
+                  }
+                }}
+              >
+                <Card card={c} size={size} activeColor={set.color} />
+              </motion.div>
+            );
+          })}
+          {buildings.map(c => (
+            <motion.div
+              key={c.id}
+              layoutId={c.id}
+              initial={{ y: -20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className={`pset-card pset-building ${c.type === 'action' && isOrphan(c.actionType) ? 'pset-orphan' : ''}`}
+            >
+              <Card card={c} size={size} />
+            </motion.div>
+          ))}
         </AnimatePresence>
-        {set.hasHouse && <div className="psc-bonus psc-house">Maison</div>}
-        {set.hasHotel && <div className="psc-bonus psc-hotel">Hotel</div>}
-        {hasOrphanedHouse && <div className="psc-bonus psc-orphan">Maison (orph.)</div>}
-        {hasOrphanedHotel && <div className="psc-bonus psc-orphan">Hotel (orph.)</div>}
+      </div>
+      <div className="pset-meta">
+        <span className="pset-count">{propCount}/{needed}</span>
+        <span className="pset-rent">{currentRent}M</span>
       </div>
       <AnimatePresence>
         {set.isComplete && (
           <motion.div
-            className="psc-complete-tag"
+            className="pset-complete-tag"
             initial={{ opacity: 0, scale: 0.5 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}

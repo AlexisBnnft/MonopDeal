@@ -11,18 +11,37 @@ import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
 import {
-  COLOR_HEX, COLOR_NAMES, RENT_VALUES, displayName, REACTION_EMOJIS,
-  type AnyCard, type PropertyColor, type PropertySet, type Player, type PendingAction,
+  displayName, REACTION_EMOJIS,
+  type AnyCard, type PropertyColor, type PendingAction,
 } from '@monopoly-deal/shared';
 import { CardInHand, SortableCardInHand, CardGhost } from '../components/CardInHand.tsx';
-import { PlayerArea } from '../components/PlayerArea.tsx';
-import { PropertySetCard } from '../components/PropertySetCard.tsx';
+import { PlayerArea, SetPips } from '../components/PlayerArea.tsx';
 import { DropZone } from '../components/DropZone.tsx';
 import { TargetingOverlay, ColorPicker } from '../components/TargetingOverlay.tsx';
+import { Card, CardBack } from '../components/cards/Card.tsx';
+import { BankPile } from '../components/BankPile.tsx';
+import { Logo } from '../components/Logo.tsx';
+import { MyPropertySet } from '../components/game/MyPropertySet.tsx';
+import { QuickActions, wildcardColors } from '../components/game/QuickActions.tsx';
+import { PendingActionBar, JsnChainBar } from '../components/game/ResponseBars.tsx';
+import { ChatPanel } from '../components/game/ChatPanel.tsx';
+import { EndgameOverlay } from '../components/game/EndgameOverlay.tsx';
 import type { TargetingState, TargetingStep } from '../components/types.ts';
 
+const FLASH_LABELS: Record<PendingAction['type'], string> = {
+  rent: 'Loyer !',
+  its_my_birthday: 'Anniversaire !',
+  debt_collector: 'Dette !',
+  deal_breaker: 'Rupture de transaction !',
+  sly_deal: 'Vol de propriété !',
+  forced_deal: 'Marché forcé !',
+};
+
 export function Game() {
-  const { gameState, hand, handOrder, notifications, currentRoom, chatMessages, floatingReactions, removeFloatingReaction, reorderHand, sortHand } = useStore();
+  const {
+    gameState, hand, handOrder, notifications, currentRoom,
+    floatingReactions, removeFloatingReaction, reorderHand, sortHand,
+  } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<TargetingState | null>(null);
   const [draggedCard, setDraggedCard] = useState<AnyCard | null>(null);
@@ -34,15 +53,11 @@ export function Game() {
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [handVisible, setHandVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
   const [swapMode, setSwapMode] = useState<number | null>(null);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll chat
-  useEffect(() => {
-    if (chatOpen) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages, chatOpen]);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [actionFlash, setActionFlash] = useState<string | null>(null);
+  const prevPendingRef = useRef<PendingAction | null>(null);
 
   // Auto-remove floating reactions after 3s
   useEffect(() => {
@@ -51,9 +66,6 @@ export function Game() {
     const timer = setTimeout(() => removeFloatingReaction(latest.id), 3000);
     return () => clearTimeout(timer);
   }, [floatingReactions]);
-  const [reorderMode, setReorderMode] = useState(false);
-  const [actionFlash, setActionFlash] = useState<string | null>(null);
-  const prevPendingRef = useRef<PendingAction | null>(null);
 
   // Auto-disable reorder mode when entering discard phase
   useEffect(() => {
@@ -68,14 +80,7 @@ export function Game() {
   const pendingAction = gameState?.pendingAction ?? null;
   useEffect(() => {
     if (pendingAction && pendingAction !== prevPendingRef.current) {
-      const label = pendingAction.type === 'rent' ? 'Loyer !'
-        : pendingAction.type === 'its_my_birthday' ? 'Anniversaire !'
-        : pendingAction.type === 'debt_collector' ? 'Dette !'
-        : pendingAction.type === 'deal_breaker' ? 'Deal Breaker !'
-        : pendingAction.type === 'sly_deal' ? 'Vol de transaction'
-        : pendingAction.type === 'forced_deal' ? 'Marché forcé !'
-        : 'Action !';
-      setActionFlash(label);
+      setActionFlash(FLASH_LABELS[pendingAction.type] ?? 'Action !');
       const t = setTimeout(() => setActionFlash(null), 1800);
       prevPendingRef.current = pendingAction;
       return () => clearTimeout(t);
@@ -85,25 +90,6 @@ export function Game() {
     }
     prevPendingRef.current = pendingAction;
   }, [pendingAction]);
-
-  if (!gameState) return null;
-
-  const myId = socket.id;
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn = currentPlayer?.id === myId;
-  const me = gameState.players.find(p => p.id === myId);
-  const opponents = gameState.players.filter(p => p.id !== myId);
-  const selectedCard = hand.find(c => c.id === selectedCardId);
-
-  const pendingForMe = gameState.pendingAction &&
-    gameState.pendingAction.targetPlayerIds.includes(myId!) &&
-    !gameState.pendingAction.respondedPlayerIds.includes(myId!);
-
-  const jsnChainForMe = gameState.pendingAction?.jsnChain?.awaitingCounterFrom === myId;
-
-  // Build ordered hand from the local display order
-  const handMap = new Map(hand.map(c => [c.id, c]));
-  const sortedHand = handOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
 
   const toggleReorderMode = useCallback(() => {
     setReorderMode(prev => {
@@ -117,6 +103,27 @@ export function Game() {
     });
   }, []);
 
+  if (!gameState) return null;
+
+  const myId = socket.id;
+  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const isMyTurn = currentPlayer?.id === myId;
+  const me = gameState.players.find(p => p.id === myId);
+  const opponents = gameState.players.filter(p => p.id !== myId);
+  const selectedCard = hand.find(c => c.id === selectedCardId);
+  const turnPhase = gameState.turnPhase;
+  const isDiscardPhase = isMyTurn && turnPhase === 'discard';
+
+  const pendingForMe = gameState.pendingAction &&
+    gameState.pendingAction.targetPlayerIds.includes(myId!) &&
+    !gameState.pendingAction.respondedPlayerIds.includes(myId!);
+
+  const jsnChainForMe = gameState.pendingAction?.jsnChain?.awaitingCounterFrom === myId;
+
+  const handMap = new Map(hand.map(c => [c.id, c]));
+  const sortedHand = handOrder.map(id => handMap.get(id)).filter(Boolean) as AnyCard[];
+  const topDiscard = gameState.discardPile[gameState.discardPile.length - 1];
+
   // ─── Targeting logic ───────────────────────────────────────────────
 
   function startTargeting(card: AnyCard, dtrCardIds?: string[]) {
@@ -127,32 +134,32 @@ export function Game() {
     if (card.type === 'action') {
       switch (card.actionType) {
         case 'debt_collector':
-          steps = [{ type: 'select_player', label: 'Choisis un joueur a qui reclamer 5M' }];
+          steps = [{ type: 'select_player', label: 'Choisis un joueur à qui réclamer 5M' }];
           break;
         case 'deal_breaker':
           steps = [
             { type: 'select_player', label: 'Choisis un joueur avec un set complet' },
-            { type: 'select_complete_set', label: 'Choisis le set complet a voler' },
+            { type: 'select_complete_set', label: 'Choisis le set complet à voler' },
           ];
           break;
         case 'sly_deal':
           steps = [
-            { type: 'select_player', label: 'Choisis un joueur a qui voler une propriete' },
-            { type: 'select_incomplete_card', label: 'Choisis la propriete a voler' },
+            { type: 'select_player', label: 'Choisis un joueur à qui voler une propriété' },
+            { type: 'select_incomplete_card', label: 'Choisis la propriété à voler' },
           ];
           break;
         case 'forced_deal':
           steps = [
-            { type: 'select_player', label: 'Choisis un joueur pour l\'echange' },
-            { type: 'select_incomplete_card', label: 'Choisis sa propriete' },
-            { type: 'select_my_card', label: 'Choisis ta propriete a echanger' },
+            { type: 'select_player', label: 'Choisis un joueur pour l\'échange' },
+            { type: 'select_incomplete_card', label: 'Choisis sa propriété' },
+            { type: 'select_my_card', label: 'Choisis ta propriété à échanger' },
           ];
           break;
         case 'house':
           steps = [{ type: 'select_rent_color', label: 'Choisis le set pour la maison' }];
           break;
         case 'hotel':
-          steps = [{ type: 'select_rent_color', label: 'Choisis le set pour l\'hotel' }];
+          steps = [{ type: 'select_rent_color', label: 'Choisis le set pour l\'hôtel' }];
           break;
         default:
           return null;
@@ -254,31 +261,9 @@ export function Game() {
     setTargeting(null);
   }
 
-  // ─── Chat ─────────────────────────────────────────────────────────
-
-  function sendChat() {
-    const text = chatInput.trim();
-    if (!text) return;
-    socket.emit('chat:message', { text });
-    setChatInput('');
-  }
-
   function sendReaction(emoji: string) {
     socket.emit('chat:reaction', { emoji });
     setReactionBarOpen(false);
-  }
-
-  // ─── Hand swap ───────────────────────────────────────────────────
-
-  function handleHandCardClick(card: AnyCard, index: number) {
-    if (swapMode !== null) {
-      if (swapMode !== index) {
-        reorderHand(swapMode, index);
-      }
-      setSwapMode(null);
-      return;
-    }
-    handleCardClick(card);
   }
 
   // ─── Card click ────────────────────────────────────────────────────
@@ -286,12 +271,25 @@ export function Game() {
   function handleCardClick(card: AnyCard) {
     if (reorderMode) return;
     if (targeting) { cancelTargeting(); return; }
-    if (isMyTurn && gameState.turnPhase === 'discard') {
+    if (isDiscardPhase) {
       socket.emit('game:discard', { cardIds: [card.id] });
       setSelectedCardId(null);
       return;
     }
     setSelectedCardId(card.id === selectedCardId ? null : card.id);
+  }
+
+  function handleHandCardClick(card: AnyCard, index: number) {
+    if (swapMode !== null) {
+      if (swapMode === -1) {
+        setSwapMode(index);
+      } else {
+        if (swapMode !== index) reorderHand(swapMode, index);
+        setSwapMode(null);
+      }
+      return;
+    }
+    handleCardClick(card);
   }
 
   function playCardSimple(card: AnyCard, opts: Record<string, any> = {}) {
@@ -335,7 +333,6 @@ export function Game() {
     setDraggedCard(null);
     const { active, over } = event;
     if (!over || !isMyTurn || !gameState) return;
-    const turnPhase = gameState.turnPhase;
     if (turnPhase !== 'action' && turnPhase !== 'discard') return;
 
     const card = active.data.current?.card as AnyCard | undefined;
@@ -367,12 +364,9 @@ export function Game() {
         return;
       }
       if (card.type === 'property_wildcard') {
-        const colors = card.colors === 'all'
-          ? (['brown','blue','green','light_blue','orange','pink','railroad','red','yellow','utility'] as PropertyColor[])
-          : [...card.colors];
         setSelectedCardId(card.id);
         setColorPicker({
-          colors,
+          colors: wildcardColors(card),
           label: 'Choisis la couleur pour ce joker',
           resolve: (color) => {
             playCardSimple(card, { color });
@@ -381,17 +375,8 @@ export function Game() {
         });
         return;
       }
-      if (card.type === 'action' && card.actionType === 'pass_go') {
+      if (card.type === 'action' && (card.actionType === 'pass_go' || card.actionType === 'its_my_birthday')) {
         playCardSimple(card);
-        return;
-      }
-      if (card.type === 'action' && card.actionType === 'its_my_birthday') {
-        playCardSimple(card);
-        return;
-      }
-      if (card.type === 'action' && (card.actionType === 'house' || card.actionType === 'hotel')) {
-        setSelectedCardId(card.id);
-        startTargeting(card);
         return;
       }
       if (card.type === 'action' || card.type === 'rent') {
@@ -435,92 +420,51 @@ export function Game() {
 
   // ─── Render ────────────────────────────────────────────────────────
 
+  const turnHint =
+    !isMyTurn ? null
+    : turnPhase === 'draw' ? 'Pioche tes cartes'
+    : turnPhase === 'discard' ? 'Défausse jusqu\'à 7 cartes'
+    : turnPhase === 'action' ? 'Joue jusqu\'à 3 cartes'
+    : null;
+
+  const targetingCard = targeting ? hand.find(c => c.id === targeting.cardId) : undefined;
+  const sourceName = gameState.players.find(p => p.id === gameState.pendingAction?.sourcePlayerId)?.name;
+
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="game-screen">
+      <div className={`game-screen ${draggedCard ? 'is-dragging' : ''} ${isDiscardPhase ? 'is-discarding' : ''}`}>
 
         <AnimatePresence>
           {gameState.phase === 'finished' && (
-            <motion.div
-              className="overlay endgame-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5 }}
-            >
-              <div className="confetti-container" aria-hidden>
-                {Array.from({ length: 50 }, (_, i) => (
-                  <div
-                    key={i}
-                    className="confetti-piece"
-                    style={{
-                      '--x': `${Math.random() * 100}vw`,
-                      '--delay': `${Math.random() * 2}s`,
-                      '--drift': `${(Math.random() - 0.5) * 200}px`,
-                      '--size': `${6 + Math.random() * 8}px`,
-                      '--color': ['#e94560','#4ecdc4','#f1c40f','#3498db','#9b59b6','#2ecc71','#ff6b81'][i % 7],
-                    } as React.CSSProperties}
-                  />
-                ))}
-              </div>
-              <motion.div
-                className="winner-box"
-                initial={{ scale: 0.3, opacity: 0, y: 40 }}
-                animate={{ scale: 1, opacity: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 200, damping: 18, delay: 0.2 }}
-              >
-                <motion.div
-                  className="winner-trophy"
-                  initial={{ scale: 0, rotate: -30 }}
-                  animate={{ scale: 1, rotate: 0 }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 15, delay: 0.5 }}
-                >
-                  {gameState.winnerId === myId ? '🏆' : '🎮'}
-                </motion.div>
-                <motion.h1
-                  initial={{ y: 20, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.7, duration: 0.4 }}
-                >
-                  {gameState.winnerId === myId ? 'VICTOIRE !' : `${gameState.players.find(p => p.id === gameState.winnerId)?.name} a gagne !`}
-                </motion.h1>
-                <motion.p
-                  className="winner-sub"
-                  initial={{ y: 15, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.9, duration: 0.4 }}
-                >
-                  {gameState.winnerId === myId
-                    ? 'Tu as complete 3 sets de proprietes !'
-                    : 'Partie terminee — bien joue !'}
-                </motion.p>
-                <motion.button
-                  initial={{ y: 15, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 1.1, duration: 0.4 }}
-                  onClick={() => socket.emit('room:leave')}
-                >
-                  Retour au lobby
-                </motion.button>
-              </motion.div>
-            </motion.div>
+            <EndgameOverlay
+              iWon={gameState.winnerId === myId}
+              winnerName={gameState.players.find(p => p.id === gameState.winnerId)?.name}
+            />
           )}
         </AnimatePresence>
 
-        <div className="game-topbar">
-          <span>{currentRoom?.name}</span>
-          <span>Tour {gameState.turnNumber}</span>
-          <span className={isMyTurn ? 'your-turn' : ''}>
-            {isMyTurn ? 'TON TOUR' : `Tour de ${currentPlayer?.name}`}
-            {isMyTurn && gameState.turnPhase === 'action' && ` — ${gameState.actionsRemaining} action${gameState.actionsRemaining > 1 ? 's' : ''}`}
-            {isMyTurn && gameState.turnPhase === 'draw' && ' — Pioche tes cartes !'}
-            {isMyTurn && gameState.turnPhase === 'discard' && ' — Defausse jusqu\'a 7 cartes'}
-          </span>
-        </div>
+        <header className="game-topbar">
+          <Logo size="sm" />
+          <div className="topbar-room">
+            <span className="topbar-room-name">{currentRoom?.name}</span>
+            {currentRoom && <span className="code">{currentRoom.id}</span>}
+          </div>
+          <div className={`turn-banner ${isMyTurn ? 'turn-banner-mine' : ''}`}>
+            <span className="turn-banner-who">{isMyTurn ? 'TON TOUR' : `Tour de ${currentPlayer?.name}`}</span>
+            {turnHint && <span className="turn-banner-hint">{turnHint}</span>}
+            {turnPhase === 'action' && (
+              <span className="action-pips" title={`${gameState.actionsRemaining} action(s) restante(s)`}>
+                {[0, 1, 2].map(i => (
+                  <span key={i} className={`action-pip ${i < gameState.actionsRemaining ? 'on' : ''}`} />
+                ))}
+              </span>
+            )}
+          </div>
+          <div className="topbar-turn">Tour {gameState.turnNumber}</div>
+        </header>
 
         <LayoutGroup>
         <div className="board">
-          {/* Opponents row */}
           <div className="board-opponents">
             {opponents.map(p => (
               <PlayerArea
@@ -537,19 +481,35 @@ export function Game() {
             ))}
           </div>
 
-          {/* Center: piles + notifications */}
           <div className="board-center">
             <div className="piles">
-              <div className="pile draw-pile">
-                <div className="pile-label">Pioche</div>
-                <div className="pile-count">{gameState.drawPileCount}</div>
+              <div className="pile draw-pile" title={`${gameState.drawPileCount} cartes dans la pioche`}>
+                <div className="pile-stack">
+                  {gameState.drawPileCount > 0
+                    ? [0, 1, 2].map(i => <CardBack key={i} size="sm" className="pile-stack-card" style={{ '--i': i } as React.CSSProperties} />)
+                    : <div className="card-slot card-slot-sm">Vide</div>}
+                </div>
+                <div className="pile-label">Pioche <span className="pile-count">{gameState.drawPileCount}</span></div>
               </div>
-              <DropZone id="drop-discard" className={`pile discard-pile ${isMyTurn && gameState.turnPhase === 'discard' ? 'discard-pile-active' : ''}`}>
-                <div className="pile-label">Defausse</div>
-                <div className="pile-count">{gameState.discardPile.length}</div>
-                {gameState.discardPile.length > 0 && (
-                  <div className="pile-top">{displayName(gameState.discardPile[gameState.discardPile.length - 1])}</div>
-                )}
+              <DropZone id="drop-discard" className={`pile discard-pile ${isDiscardPhase ? 'discard-pile-active' : ''}`}>
+                <div className="pile-stack">
+                  <AnimatePresence mode="popLayout">
+                    {topDiscard ? (
+                      <motion.div
+                        key={topDiscard.id}
+                        initial={{ y: -30, rotate: -8, opacity: 0 }}
+                        animate={{ y: 0, rotate: 3, opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+                      >
+                        <Card card={topDiscard} size="sm" />
+                      </motion.div>
+                    ) : (
+                      <div className="card-slot card-slot-sm">Défausse</div>
+                    )}
+                  </AnimatePresence>
+                </div>
+                <div className="pile-label">Défausse <span className="pile-count">{gameState.discardPile.length}</span></div>
               </DropZone>
             </div>
             <div className="notif-log">
@@ -570,12 +530,14 @@ export function Game() {
             </div>
           </div>
 
-          {/* My area */}
           {me && (
-            <div className="board-me">
+            <div className={`board-me ${isMyTurn ? 'board-me-active' : ''}`}>
               <DropZone id="drop-property" className="my-zone my-properties-zone">
-                <h3>Mes Proprietes ({me.propertySets.filter(s => s.isComplete).length}/3)</h3>
-                <div className="pa-properties">
+                <div className="zone-head">
+                  <h3>Mes propriétés</h3>
+                  <SetPips complete={me.propertySets.filter(s => s.isComplete).length} />
+                </div>
+                <div className="my-psets">
                   {me.propertySets.map((set, i) => (
                     <MyPropertySet
                       key={`${set.color}-${i}`}
@@ -587,98 +549,76 @@ export function Game() {
                       mySets={me.propertySets}
                     />
                   ))}
-                  {me.propertySets.length === 0 && <div className="pa-empty">Depose tes proprietes ici</div>}
+                  {me.propertySets.length === 0 && <div className="zone-empty">Dépose tes propriétés ici</div>}
                 </div>
               </DropZone>
 
               <DropZone id="drop-bank" className="my-zone my-bank-zone">
-                <h3>Banque ({me.bank.reduce((s, c) => s + c.value, 0)}M)</h3>
-                <div className="pa-bank-cards">
-                  <AnimatePresence>
-                    {me.bank.map((c, i) => (
-                      <motion.span
-                        key={c.id}
-                        layoutId={c.id}
-                        className="pa-bank-chip"
-                        title={`${displayName(c)} (${c.value}M)`}
-                        initial={{ scale: 0, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0, opacity: 0, transition: { duration: 0.2 } }}
-                        transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-                      >
-                        {c.value}M
-                      </motion.span>
-                    ))}
-                  </AnimatePresence>
-                  {me.bank.length === 0 && <span className="pa-empty-small">Depose de l'argent ici</span>}
-                </div>
+                <BankPile cards={me.bank} size="sm" emptyLabel="Dépose ton argent ici" />
               </DropZone>
             </div>
           )}
         </div>
         </LayoutGroup>
 
-        {/* Targeting bar */}
-        {targeting && (
-          <TargetingOverlay
-            targeting={targeting}
-            opponents={opponents}
-            onConfirm={confirmTargeting}
-            onCancel={cancelTargeting}
-          />
-        )}
-
-        {/* JSN chain */}
-        {jsnChainForMe && gameState.pendingAction && (
-          <JsnChainBar action={gameState.pendingAction} />
-        )}
-
-        {/* Pending action */}
-        {!jsnChainForMe && pendingForMe && gameState.pendingAction && me && (
-          <PendingActionBar action={gameState.pendingAction} myId={myId!} me={me} />
-        )}
-
-        {/* Selected card info / Discard banner */}
-        <AnimatePresence>
-          {selectedCard && !targeting && (
-            <motion.div
-              key="card-info"
-              className="selected-card-info"
-              initial={{ y: 30, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 30, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-            >
-              <strong>{displayName(selectedCard)}</strong>
-              <span className="card-desc">{selectedCard.description}</span>
-              <span className="card-val">Valeur : {selectedCard.value}M</span>
-            </motion.div>
+        <div className="dock">
+          {targeting && (
+            <TargetingOverlay
+              targeting={targeting}
+              card={targetingCard}
+              opponents={opponents}
+              onConfirm={confirmTargeting}
+              onCancel={cancelTargeting}
+            />
           )}
-          {isMyTurn && gameState.turnPhase === 'discard' && (
-            <motion.div
-              key="discard"
-              className="discard-banner"
-              initial={{ y: 30, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 30, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-            >
-              <span className="discard-banner-icon">&#128465;</span>
-              <span>Defausse {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} — clique sur une carte pour la defausser</span>
-              <span className="discard-banner-count">{hand.length}/7</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        {/* Action flash overlay */}
+          {jsnChainForMe && gameState.pendingAction && (
+            <JsnChainBar action={gameState.pendingAction} />
+          )}
+
+          {!jsnChainForMe && pendingForMe && gameState.pendingAction && me && (
+            <PendingActionBar action={gameState.pendingAction} me={me} sourceName={sourceName} />
+          )}
+
+          <AnimatePresence>
+            {selectedCard && !targeting && (
+              <motion.div
+                key="card-info"
+                className="selected-card-info"
+                initial={{ y: 30, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 30, opacity: 0 }}
+                transition={{ duration: 0.25 }}
+              >
+                <strong>{displayName(selectedCard)}</strong>
+                <span className="card-desc">{selectedCard.description}</span>
+                <span className="card-val">Valeur : {selectedCard.value}M</span>
+              </motion.div>
+            )}
+            {isDiscardPhase && (
+              <motion.div
+                key="discard"
+                className="discard-banner"
+                initial={{ y: 30, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 30, opacity: 0 }}
+                transition={{ duration: 0.25 }}
+              >
+                <span>Défausse {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} : clique sur une carte ou glisse-la sur la défausse</span>
+                <span className="discard-banner-count">{hand.length}/7</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
         <AnimatePresence>
           {actionFlash && (
             <motion.div
               key="action-flash"
               className="action-flash-overlay"
-              initial={{ scale: 0.5, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 1.5, opacity: 0 }}
+              initial={{ scale: 0.5, opacity: 0, rotate: -4 }}
+              animate={{ scale: 1, opacity: 1, rotate: -2 }}
+              exit={{ scale: 1.4, opacity: 0 }}
               transition={{ duration: 0.4, ease: 'easeOut' }}
             >
               {actionFlash}
@@ -686,7 +626,6 @@ export function Game() {
           )}
         </AnimatePresence>
 
-        {/* Floating reactions */}
         <div className="floating-reactions">
           {floatingReactions.map(r => (
             <div key={r.id} className="floating-reaction" style={{ left: `${r.x}%` }}>
@@ -696,150 +635,113 @@ export function Game() {
           ))}
         </div>
 
-        {/* Chat panel */}
-        {chatOpen && (
-          <div className="chat-panel">
-            <div className="chat-header">
-              <span>Chat</span>
-              <button className="chat-close" onClick={() => setChatOpen(false)}>&times;</button>
-            </div>
-            <div className="chat-messages">
-              {chatMessages.map(msg => (
-                <div key={msg.id} className={`chat-msg ${msg.playerId === myId ? 'chat-msg-mine' : ''}`}>
-                  <span className="chat-msg-name">{msg.playerName}</span>
-                  <span className="chat-msg-text">{msg.text}</span>
-                </div>
-              ))}
-              <div ref={chatEndRef} />
-            </div>
-            <div className="chat-input-row">
-              <input
-                value={chatInput}
-                onChange={e => setChatInput(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && sendChat()}
-                placeholder="Message..."
-                maxLength={200}
-              />
-              <button className="chat-send" onClick={sendChat}>&#9654;</button>
-            </div>
-          </div>
-        )}
+        {chatOpen && <ChatPanel myId={myId} onClose={() => setChatOpen(false)} />}
 
-        {/* Hand + actions */}
-        <div className={`player-hand-area ${isMyTurn && gameState.turnPhase === 'discard' ? 'discard-mode' : ''}`}>
+        <div className={`player-hand-area ${isDiscardPhase ? 'discard-mode' : ''}`}>
           {handVisible && (
             <>
               {hand.length > 1 && (
                 <div className="hand-sort-bar">
-                  <button className={`btn-sort ${swapMode !== null ? 'btn-sort-active' : ''}`} onClick={() => setSwapMode(swapMode !== null ? null : -1)} title="Cliquer deux cartes pour les echanger">
-                    &#8644; Deplacer
+                  <button className={`btn-sort ${swapMode !== null ? 'btn-sort-active' : ''}`} onClick={() => setSwapMode(swapMode !== null ? null : -1)} title="Cliquer deux cartes pour les échanger">
+                    &#8644; Déplacer
                   </button>
                   <button className="btn-sort" onClick={() => sortHand('type')}>Par type</button>
                   <button className="btn-sort" onClick={() => sortHand('color')}>Par couleur</button>
                   <button className="btn-sort" onClick={() => sortHand('value')}>Par valeur</button>
+                  {swapMode !== null && (
+                    <span className="swap-hint">
+                      {swapMode === -1 ? 'Clique sur la carte à déplacer' : 'Clique sur la destination'}
+                    </span>
+                  )}
                 </div>
               )}
               <div className={`hand ${reorderMode ? 'reorder-active' : ''}`}>
                 {reorderMode ? (
-                <SortableContext items={handOrder} strategy={horizontalListSortingStrategy}>
-                  {sortedHand.map((card, i) => (
-                    <SortableCardInHand
-                      key={card.id}
-                      card={card}
-                      index={i}
-                      onClick={() => handleCardClick(card)}
-                    />
-                  ))}
-                </SortableContext>
-              ) : (
-                <AnimatePresence mode="popLayout">
-                  {sortedHand.map((card, i) => (
+                  <SortableContext items={handOrder} strategy={horizontalListSortingStrategy}>
+                    {sortedHand.map((card, i) => (
+                      <SortableCardInHand
+                        key={card.id}
+                        card={card}
+                        index={i}
+                        onClick={() => handleCardClick(card)}
+                      />
+                    ))}
+                  </SortableContext>
+                ) : (
+                  <AnimatePresence mode="popLayout">
+                    {sortedHand.map((card, i) => (
                       <CardInHand
                         key={card.id}
                         card={card}
                         index={i}
-                      selected={swapMode === i || (swapMode === null && card.id === selectedCardId)}
-                        onClick={() => {
-                      if (swapMode !== null) {
-                        if (swapMode === -1) {
-                          setSwapMode(i);
-                        } else if (swapMode !== i) {
-                          reorderHand(swapMode, i);
-                          setSwapMode(null);
-                        } else {
-                          setSwapMode(null);
-                        }
-                        return;
-                      }
-                      handleCardClick(card);
-                    }}
-                        isDragDisabled={!isMyTurn || (gameState.turnPhase !== 'action' && gameState.turnPhase !== 'discard')}
-                        discardMode={isMyTurn && gameState.turnPhase === 'discard'}
+                        selected={swapMode === i || (swapMode === null && card.id === selectedCardId)}
+                        onClick={() => handleHandCardClick(card, i)}
+                        isDragDisabled={!isMyTurn || (turnPhase !== 'action' && turnPhase !== 'discard')}
+                        discardMode={isDiscardPhase}
                       />
                     ))}
                   </AnimatePresence>
-              )}
-              {hand.length === 0 && <div className="empty-text">Pas de cartes en main</div>}
+                )}
+                {hand.length === 0 && <div className="empty-text">Pas de cartes en main</div>}
               </div>
             </>
           )}
 
           <div className="action-bar">
             <div className="action-bar-left">
-              <button className="btn-toggle-hand" onClick={() => setHandVisible(v => !v)}>
+              <button className="btn-icon" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'}>
                 {handVisible
-                ? <><span className="hide-mobile">Cacher la main</span><span className="show-mobile">Cacher</span></>
-                : <><span className="hide-mobile">Voir la main ({hand.length})</span><span className="show-mobile">Voir ({hand.length})</span></>
-              }
+                  ? <><span className="hide-mobile">Cacher la main</span><span className="show-mobile">Cacher</span></>
+                  : <><span className="hide-mobile">Voir la main ({hand.length})</span><span className="show-mobile">Voir ({hand.length})</span></>}
               </button>
-              <button className="btn-chat-toggle" onClick={() => setChatOpen(v => !v)} title="Chat">
+              {hand.length > 0 && (
+                <button className={`btn-icon ${reorderMode ? 'active' : ''}`} onClick={toggleReorderMode}>
+                  {reorderMode ? 'Terminer' : 'Réorganiser'}
+                </button>
+              )}
+              <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat">
                 &#128172;
               </button>
-              <button className="btn-reaction-toggle" onClick={() => setReactionBarOpen(v => !v)} title="Reactions">
+              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions">
                 &#128293;
               </button>
             </div>
 
-            {hand.length > 0 && (
-              <button
-                className={`btn-reorder ${reorderMode ? 'active' : ''}`}
-                onClick={toggleReorderMode}
-              >
-                {reorderMode ? 'Terminer' : 'Reorganiser'}
-              </button>
-            )}
+            <div className="action-bar-main">
+              {!reorderMode && isMyTurn && turnPhase === 'draw' && (
+                <button className="btn btn-primary btn-big" onClick={() => socket.emit('game:draw')}>
+                  Piocher {hand.length === 0 ? '5' : '2'} cartes
+                </button>
+              )}
 
-            {!reorderMode && isMyTurn && gameState.turnPhase === 'draw' && (
-              <button className="btn-action" onClick={() => socket.emit('game:draw')}>
-                Piocher {hand.length === 0 ? '5' : '2'} cartes
-              </button>
-            )}
+              {!reorderMode && isMyTurn && turnPhase === 'action' && selectedCard && !targeting && (
+                <QuickActions
+                  card={selectedCard}
+                  hand={hand}
+                  actionsRemaining={gameState.actionsRemaining}
+                  onPlay={(opts) => playCardSimple(selectedCard, opts)}
+                  onStartTargeting={(dtrCardIds) => startTargeting(selectedCard, dtrCardIds)}
+                />
+              )}
 
-            {!reorderMode && isMyTurn && gameState.turnPhase === 'action' && selectedCard && !targeting && (
-              <QuickActions
-                card={selectedCard}
-                mySets={me?.propertySets || []}
-                hand={hand}
-                actionsRemaining={gameState.actionsRemaining}
-                onPlay={(opts) => playCardSimple(selectedCard, opts)}
-                onStartTargeting={(dtrCardIds) => startTargeting(selectedCard, dtrCardIds)}
-              />
-            )}
+              {!reorderMode && isMyTurn && turnPhase === 'action' && (
+                <button className="btn btn-secondary btn-end-turn" onClick={() => {
+                  if (hand.length > 7 && gameState.actionsRemaining > 0) {
+                    setShowDiscardConfirm(true);
+                  } else {
+                    socket.emit('game:end-turn');
+                  }
+                }}>
+                  Fin du tour
+                </button>
+              )}
 
-            {!reorderMode && isMyTurn && gameState.turnPhase === 'action' && (
-              <button className="btn-secondary" onClick={() => {
-                if (hand.length > 7 && gameState.actionsRemaining > 0) {
-                  setShowDiscardConfirm(true);
-                } else {
-                  socket.emit('game:end-turn');
-                }
-              }}>
-                Fin du tour
-              </button>
-            )}
+              {!isMyTurn && !pendingForMe && (
+                <span className="waiting-hint">En attente de {currentPlayer?.name}…</span>
+              )}
+            </div>
           </div>
 
-          {/* Reaction picker */}
           {reactionBarOpen && (
             <div className="reaction-bar">
               {REACTION_EMOJIS.map(emoji => (
@@ -849,44 +751,34 @@ export function Game() {
               ))}
             </div>
           )}
-
-          {/* Swap mode hint */}
-          {swapMode !== null && (
-            <div className="swap-hint">
-              {swapMode === -1 ? 'Clique sur la carte a deplacer' : 'Clique sur la destination'}
-              <button className="btn-sort" onClick={() => setSwapMode(null)}>Annuler</button>
-            </div>
-          )}
         </div>
 
-        {/* Discard confirmation modal */}
         {showDiscardConfirm && (
-          <div className="color-picker-overlay" onClick={() => setShowDiscardConfirm(false)}>
-            <div className="discard-confirm" onClick={e => e.stopPropagation()}>
-              <div className="discard-confirm-title">Tu as {hand.length} cartes en main !</div>
-              <div className="discard-confirm-sub">
+          <div className="modal-overlay" onClick={() => setShowDiscardConfirm(false)}>
+            <div className="modal discard-confirm" onClick={e => e.stopPropagation()}>
+              <div className="modal-title">Tu as {hand.length} cartes en main !</div>
+              <p className="modal-sub">
                 Il te reste {gameState.actionsRemaining} action{gameState.actionsRemaining > 1 ? 's' : ''}.
-                Tu peux jouer des cartes pour descendre a 7 sans defausser.
-              </div>
-              <div className="discard-confirm-detail">
-                {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} a defausser si tu termines maintenant.
-              </div>
-              <div className="discard-confirm-actions">
-                <button className="btn-action" onClick={() => setShowDiscardConfirm(false)}>
+                Tu peux jouer des cartes pour descendre à 7 sans défausser.
+              </p>
+              <p className="modal-detail">
+                {hand.length - 7} carte{hand.length - 7 > 1 ? 's' : ''} à défausser si tu termines maintenant.
+              </p>
+              <div className="modal-actions">
+                <button className="btn btn-primary" onClick={() => setShowDiscardConfirm(false)}>
                   Jouer des cartes
                 </button>
-                <button className="btn-danger" onClick={() => {
+                <button className="btn btn-danger" onClick={() => {
                   setShowDiscardConfirm(false);
                   socket.emit('game:end-turn');
                 }}>
-                  Defausser quand meme
+                  Défausser quand même
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* Color picker modal */}
         {colorPicker && (
           <ColorPicker
             colors={colorPicker.colors}
@@ -901,335 +793,5 @@ export function Game() {
         </DragOverlay>
       </div>
     </DndContext>
-  );
-}
-
-// ─── My Property Set (with rearrange) ──────────────────────────────────────
-
-function MyPropertySet({ set, targeting, isMyTurn, onClickSet, onClickCard, mySets }: {
-  set: PropertySet;
-  targeting: TargetingState | null;
-  isMyTurn: boolean;
-  onClickSet: (color: PropertyColor) => void;
-  onClickCard: (cardId: string) => void;
-  mySets: PropertySet[];
-}) {
-  const isRentColorTarget = targeting?.steps[targeting.currentStep]?.type === 'select_rent_color';
-  const isMyCardTarget = targeting?.steps[targeting.currentStep]?.type === 'select_my_card';
-
-  const targetable =
-    (isRentColorTarget && (
-      targeting?.actionType === 'house' ? set.isComplete && !set.hasHouse && set.color !== 'railroad' && set.color !== 'utility' :
-      targeting?.actionType === 'hotel' ? set.isComplete && set.hasHouse && !set.hasHotel && set.color !== 'railroad' && set.color !== 'utility' :
-      targeting?.actionType === 'rent' ? true : false
-    )) ||
-    (isMyCardTarget && !set.isComplete && set.cards.length > 0) ||
-    false;
-
-  const selectableCardIds = isMyCardTarget
-    ? new Set(
-        mySets.filter(s => !s.isComplete)
-          .flatMap(s => s.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').map(c => c.id))
-      )
-    : undefined;
-
-  return (
-    <div className="my-prop-set-wrap">
-      <PropertySetCard
-        set={set}
-        targetable={targetable}
-        onClickSet={onClickSet}
-        onClickCard={onClickCard}
-        selectableCardIds={selectableCardIds}
-      />
-      {isMyTurn && set.cards.filter(c => c.type === 'property_wildcard').map(wc => (
-        <RearrangeButton key={wc.id} card={wc} currentColor={set.color} />
-      ))}
-    </div>
-  );
-}
-
-// ─── Rearrange Button ──────────────────────────────────────────────────────
-
-function RearrangeButton({ card, currentColor }: { card: AnyCard; currentColor: PropertyColor }) {
-  const [open, setOpen] = useState(false);
-  if (card.type !== 'property_wildcard') return null;
-
-  const colors: PropertyColor[] = card.colors === 'all'
-    ? (['brown','blue','green','light_blue','orange','pink','railroad','red','yellow','utility'] as PropertyColor[])
-    : [...card.colors];
-  const otherColors = colors.filter(c => c !== currentColor);
-  if (otherColors.length === 0) return null;
-
-  return (
-    <span className="rearrange-wrap">
-      <button className="btn-rearrange" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
-        &#8644;
-      </button>
-      {open && (
-        <div className="rearrange-menu">
-          {otherColors.map(c => (
-            <button key={c} className="btn-color" style={{ background: COLOR_HEX[c], fontSize: '0.7em', padding: '2px 6px' }}
-              onClick={(e) => {
-                e.stopPropagation();
-                socket.emit('game:rearrange', { cardId: card.id, toColor: c });
-                setOpen(false);
-              }}>
-              {COLOR_NAMES[c]}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
-
-// ─── Quick Actions (click-based, non-targeting) ────────────────────────────
-
-function QuickActions({ card, mySets, hand, actionsRemaining, onPlay, onStartTargeting }: {
-  card: AnyCard;
-  mySets: PropertySet[];
-  hand: AnyCard[];
-  actionsRemaining: number;
-  onPlay: (opts: Record<string, any>) => void;
-  onStartTargeting: (dtrCardIds?: string[]) => void;
-}) {
-  const canBank = card.type !== 'property' && card.type !== 'property_wildcard';
-
-  return (
-    <div className="card-actions">
-      {canBank && (
-        <button className="btn-bank" onClick={() => onPlay({ asMoney: true })}>
-          Banquer ({card.value}M)
-        </button>
-      )}
-
-      {card.type === 'property' && (
-        <button className="btn-action" onClick={() => onPlay({})}>
-          Poser {displayName(card)}
-        </button>
-      )}
-
-      {card.type === 'property_wildcard' && (
-        <div className="action-group">
-          {(card.colors === 'all'
-            ? (['brown','blue','green','light_blue','orange','pink','railroad','red','yellow','utility'] as PropertyColor[])
-            : card.colors
-          ).map(c => (
-            <button key={c} className="btn-color" style={{ background: COLOR_HEX[c] }}
-              onClick={() => onPlay({ color: c })}>
-              {COLOR_NAMES[c]}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {card.type === 'action' && card.actionType === 'pass_go' && (
-        <button className="btn-action" onClick={() => onPlay({})}>Jouer (piocher 2)</button>
-      )}
-
-      {card.type === 'action' && card.actionType === 'its_my_birthday' && (
-        <button className="btn-action" onClick={() => onPlay({})}>C'est mon anniversaire !</button>
-      )}
-
-      {card.type === 'action' && card.actionType === 'just_say_no' && (
-        <span className="hint">Utilisable uniquement en reaction</span>
-      )}
-
-      {card.type === 'action' && card.actionType === 'double_the_rent' && (
-        <span className="hint">S'active auto avec une carte Loyer</span>
-      )}
-
-      {card.type === 'action' && ['debt_collector', 'deal_breaker', 'sly_deal', 'forced_deal', 'house', 'hotel'].includes(card.actionType) && (
-        <button className="btn-action" onClick={() => onStartTargeting()}>
-          {card.actionType === 'debt_collector' ? 'Choisir la cible' :
-           card.actionType === 'deal_breaker' ? 'Choisir le set a voler' :
-           card.actionType === 'sly_deal' ? 'Choisir la propriete' :
-           card.actionType === 'forced_deal' ? 'Echanger' :
-           card.actionType === 'house' ? 'Placer la maison' : 'Placer l\'hotel'}
-        </button>
-      )}
-
-      {card.type === 'rent' && (
-        <RentQuickAction card={card} mySets={mySets} hand={hand} actionsRemaining={actionsRemaining} onPlay={onPlay} onStartTargeting={onStartTargeting} />
-      )}
-    </div>
-  );
-}
-
-// ─── Rent Quick Action (with DTR checkboxes) ──────────────────────────────
-
-function RentQuickAction({ card, mySets, hand, actionsRemaining, onPlay, onStartTargeting }: {
-  card: AnyCard & { colors: any }; mySets: PropertySet[];
-  hand: AnyCard[]; actionsRemaining: number;
-  onPlay: (opts: Record<string, any>) => void;
-  onStartTargeting: (dtrCardIds?: string[]) => void;
-}) {
-  const [selectedDtr, setSelectedDtr] = useState<string[]>([]);
-
-  const dtrCards = hand.filter(c =>
-    c.id !== card.id && c.type === 'action' && c.actionType === 'double_the_rent'
-  );
-  const maxDtr = Math.min(dtrCards.length, actionsRemaining - 1);
-
-  return (
-    <>
-      <button className="btn-action" onClick={() => onStartTargeting(selectedDtr)}>
-        Reclamer le loyer
-      </button>
-      {maxDtr > 0 && (
-        <div className="dtr-options">
-          {dtrCards.slice(0, maxDtr).map(c => (
-            <label key={c.id} className="dtr-option">
-              <input
-                type="checkbox"
-                checked={selectedDtr.includes(c.id)}
-                onChange={(e) => {
-                  if (e.target.checked) setSelectedDtr([...selectedDtr, c.id]);
-                  else setSelectedDtr(selectedDtr.filter(id => id !== c.id));
-                }}
-              />
-              Loyer Double ! (x2)
-            </label>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-// ─── JSN Chain Bar ──────────────────────────────────────────────────────────
-
-function JsnChainBar({ action }: { action: PendingAction }) {
-  const hand = useStore.getState().hand;
-  const hasJSN = hand.some(c => c.type === 'action' && c.actionType === 'just_say_no');
-  const cancelled = action.jsnChain?.actionCancelled;
-
-  return (
-    <div className="pending-bar">
-      <div className="pending-info">
-        {cancelled
-          ? 'Ton action a ete annulee par un Non merci ! Contre-attaquer ?'
-          : 'Ton Non merci ! a ete contre. Contre-attaquer ?'}
-      </div>
-      <div className="pending-actions">
-        {hasJSN && (
-          <button className="btn-danger" onClick={() => socket.emit('game:respond', { accept: true })}>
-            Non merci ! (contre)
-          </button>
-        )}
-        <button className="btn-secondary" onClick={() => socket.emit('game:respond', { accept: false })}>
-          Laisser faire
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ─── Pending Action Bar ─────────────────────────────────────────────────────
-
-function PendingActionBar({ action, myId, me }: { action: PendingAction; myId: string; me: Player }) {
-  const [selectedPayment, setSelectedPayment] = useState<string[]>([]);
-
-  const needsPayment = action.type === 'rent' || action.type === 'debt_collector' || action.type === 'its_my_birthday';
-
-  const payableCards: { id: string; name: string; value: number; source: string }[] = [];
-  for (const card of me.bank) {
-    payableCards.push({ id: card.id, name: `${displayName(card)} (banque)`, value: card.value, source: 'banque' });
-  }
-  for (const set of me.propertySets) {
-    for (const card of set.cards) {
-      if (card.type === 'property_wildcard' && card.colors === 'all') continue;
-      payableCards.push({ id: card.id, name: `${displayName(card)} (${COLOR_NAMES[set.color]})`, value: card.value, source: set.color });
-    }
-  }
-
-  const selectedTotal = payableCards
-    .filter(c => selectedPayment.includes(c.id))
-    .reduce((s, c) => s + c.value, 0);
-
-  const totalPayable = payableCards.reduce((s, c) => s + c.value, 0);
-  const allSelected = payableCards.length > 0 && selectedPayment.length === payableCards.length;
-  const cannotAfford = totalPayable < (action.amount || 0);
-
-  const handStore = useStore.getState().hand;
-  const hasJSN = handStore.some(c => c.type === 'action' && c.actionType === 'just_say_no');
-
-  const actionLabels: Record<string, string> = {
-    rent: `Tu dois payer ${action.amount}M de loyer !`,
-    debt_collector: `Tu dois payer ${action.amount}M de dette !`,
-    its_my_birthday: `Paye ${action.amount}M pour son anniversaire !`,
-    deal_breaker: `Il veut voler ton set ${action.targetSetColor ? COLOR_NAMES[action.targetSetColor] : ''} complet !`,
-    sly_deal: 'Il veut voler une de tes proprietes !',
-    forced_deal: 'Il veut echanger une propriete avec toi !',
-  };
-
-  const payDisabled = needsPayment
-    && selectedTotal < (action.amount || 0)
-    && !allSelected
-    && payableCards.length > 0;
-
-  return (
-    <div className="pending-bar">
-      <div className="pending-info">{actionLabels[action.type]}</div>
-
-      {needsPayment && (
-        <div className="payment-select">
-          {cannotAfford && (
-            <div className="payment-hint">
-              Tu n'as pas assez ({totalPayable}M sur {action.amount}M). Selectionne tout ce que tu peux donner.
-            </div>
-          )}
-          <div className="payment-cards">
-            {payableCards.map(c => (
-              <label key={c.id} className={`payment-card ${selectedPayment.includes(c.id) ? 'selected' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={selectedPayment.includes(c.id)}
-                  onChange={(e) => {
-                    if (e.target.checked) setSelectedPayment([...selectedPayment, c.id]);
-                    else setSelectedPayment(selectedPayment.filter(id => id !== c.id));
-                  }}
-                />
-                {c.name} ({c.value}M)
-              </label>
-            ))}
-            {payableCards.length === 0 && <span className="empty-text">Tu n'as rien pour payer</span>}
-          </div>
-          <div className="payment-total">
-            Selectionne : {selectedTotal}M / {action.amount}M requis
-            {selectedTotal > (action.amount || 0) && <span className="overpay"> (pas de rendu de monnaie !)</span>}
-            {cannotAfford && allSelected && <span className="underpay"> (tu donnes tout)</span>}
-          </div>
-          {cannotAfford && !allSelected && payableCards.length > 0 && (
-            <button className="btn-select-all" onClick={() => setSelectedPayment(payableCards.map(c => c.id))}>
-              Tout selectionner
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="pending-actions">
-        <button
-          className="btn-action"
-          disabled={payDisabled}
-          onClick={() => socket.emit('game:respond', { accept: true, paymentCardIds: selectedPayment })}
-        >
-          {needsPayment
-            ? (payableCards.length === 0
-              ? 'Je n\'ai rien'
-              : allSelected && cannotAfford
-                ? `Tout donner (${selectedTotal}M)`
-                : `Payer ${selectedTotal}M`)
-            : 'Accepter'}
-        </button>
-
-        {hasJSN && (
-          <button className="btn-danger" onClick={() => socket.emit('game:respond', { accept: false })}>
-            Non merci !
-          </button>
-        )}
-      </div>
-    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
+import { Logo } from '../components/Logo.tsx';
 
 export function Lobby() {
   const { playerName, rooms, connected } = useStore();
@@ -9,13 +10,13 @@ export function Lobby() {
 
   return (
     <div className="center-screen">
-      <div className="logo">MONOPOLY DEAL</div>
+      <Logo />
       <p className="subtitle">
-        {playerName} {connected ? '— Connecte' : '— Deconnecte'}
+        {playerName} {connected ? '— Connecté' : '— Déconnecté'}
       </p>
 
       <div className="panel">
-        <h2>Creer une partie</h2>
+        <h2>Créer une partie</h2>
         <div className="row">
           <input
             placeholder="Nom de la salle"
@@ -29,7 +30,7 @@ export function Lobby() {
           />
           <button onClick={() => {
             if (roomName.trim()) socket.emit('room:create', { playerName, roomName: roomName.trim() });
-          }}>Creer</button>
+          }} className="btn btn-primary">Créer</button>
         </div>
       </div>
 
@@ -47,7 +48,7 @@ export function Lobby() {
           />
           <button onClick={() => {
             if (joinId) socket.emit('room:join', { playerName, roomId: joinId });
-          }}>Rejoindre</button>
+          }} className="btn btn-primary">Rejoindre</button>
         </div>
       </div>
 
@@ -58,7 +59,7 @@ export function Lobby() {
             {rooms.filter(r => r.phase === 'waiting').map(r => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> — {r.players.length}/{r.maxPlayers}</span>
-                <button className="small" onClick={() => socket.emit('room:join', { playerName, roomId: r.id })}>
+                <button className="btn btn-primary btn-small" onClick={() => socket.emit('room:join', { playerName, roomId: r.id })}>
                   Rejoindre
                 </button>
               </li>

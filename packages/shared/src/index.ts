@@ -34,16 +34,16 @@ export const RENT_VALUES: Record<PropertyColor, number[]> = {
 
 // Display colors for UI
 export const COLOR_HEX: Record<PropertyColor, string> = {
-  brown:      '#8B4513',
-  blue:       '#0000CD',
-  green:      '#228B22',
-  light_blue: '#87CEEB',
-  orange:     '#FF8C00',
-  pink:       '#FF69B4',
-  railroad:   '#333333',
-  red:        '#DC143C',
-  yellow:     '#FFD700',
-  utility:    '#90EE90',
+  brown:      '#8a4b2a',
+  blue:       '#1f4fa3',
+  green:      '#1e9b52',
+  light_blue: '#a8daf4',
+  orange:     '#f58a1f',
+  pink:       '#d6398f',
+  railroad:   '#222222',
+  red:        '#e0242b',
+  yellow:     '#fde23b',
+  utility:    '#bfe3c0',
 };
 
 // French color names (for UI display)

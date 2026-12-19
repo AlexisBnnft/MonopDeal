@@ -3,6 +3,7 @@ import { useStore } from './store/useStore.ts';
 import { Lobby } from './pages/Lobby.tsx';
 import { Room } from './pages/Room.tsx';
 import { Game } from './pages/Game.tsx';
+import { Logo } from './components/Logo.tsx';
 
 export function App() {
   useSocket();
@@ -24,17 +25,18 @@ function NameEntry() {
 
   return (
     <div className="center-screen">
-      <div className="logo">MONOPOLY DEAL</div>
-      <p className="subtitle">Le jeu de cartes</p>
+      <Logo />
+      <p className="subtitle">Le jeu de cartes, en ligne entre amis</p>
       <form
+        className="panel name-form"
         onSubmit={(e) => {
           e.preventDefault();
           const name = new FormData(e.currentTarget).get('name') as string;
           if (name.trim()) setPlayerName(name.trim());
         }}
       >
-        <input name="name" placeholder="Ton prenom" maxLength={20} autoFocus autoComplete="off" />
-        <button type="submit">Jouer</button>
+        <input name="name" placeholder="Ton prénom" maxLength={20} autoFocus autoComplete="off" />
+        <button type="submit" className="btn btn-primary">Jouer</button>
       </form>
     </div>
   );

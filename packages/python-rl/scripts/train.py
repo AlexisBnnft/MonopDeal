@@ -155,6 +155,10 @@ class League:
         if self.meta_path.is_file():
             try:
                 self.entries = json.loads(self.meta_path.read_text()).get("entries", [])
+                # Normalize stored paths to absolute (older runs may have
+                # stored CWD-relative paths that workers cannot resolve).
+                for entry in self.entries:
+                    entry["path"] = str(Path(entry["path"]).expanduser().resolve())
             except (json.JSONDecodeError, OSError):
                 self.entries = []
 
@@ -163,7 +167,13 @@ class League:
 
     def maybe_add(self, weights_path: Path, win_rate: float, step: int) -> None:
         self.entries = [e for e in self.entries if Path(e["path"]).is_file()]
-        self.entries.append({"path": str(weights_path), "win_rate": win_rate, "step": step})
+        self.entries.append(
+            {
+                "path": str(Path(weights_path).expanduser().resolve()),
+                "win_rate": win_rate,
+                "step": step,
+            }
+        )
         self.entries.sort(key=lambda e: e["win_rate"], reverse=True)
         while len(self.entries) > self.max_size:
             dropped = self.entries.pop()
@@ -179,11 +189,19 @@ def main() -> int:
     if args.resume and args.init:
         print("error: --resume and --init are mutually exclusive", file=sys.stderr)
         return 2
+    # Resolve every CLI path to absolute up front: league weightsPath values
+    # cross the process boundary to worker subprocesses that run with a
+    # different CWD (repo root), so relative paths must never be stored or
+    # sent. (WorkerEnv additionally normalizes opponent weightsPath itself.)
+    for attr in ("resume", "init", "export_best", "worker_path"):
+        value = getattr(args, attr)
+        if value:
+            setattr(args, attr, str(Path(value).expanduser().resolve()))
     rng = random.Random(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
-    ckpt_dir = Path(args.checkpoint_dir)
+    ckpt_dir = Path(args.checkpoint_dir).expanduser().resolve()
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     league = League(ckpt_dir / "league") if args.self_play else None
 

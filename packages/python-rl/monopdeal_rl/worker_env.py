@@ -89,7 +89,7 @@ class WorkerEnv(gym.Env):
         if not 2 <= int(player_count) <= 4:
             raise ValueError(f"player_count must be 2..4, got {player_count}")
         self.player_count = int(player_count)
-        self.opponents = (
+        self.opponents = self._normalize_opponents(
             list(opponents)
             if opponents is not None
             else [{"kind": "random"} for _ in range(self.player_count - 1)]
@@ -109,6 +109,25 @@ class WorkerEnv(gym.Env):
         self._last_info: dict = {}
 
     # ─── subprocess management ────────────────────────────────────────────
+
+    @staticmethod
+    def _normalize_opponents(opponents: list[dict]) -> list[dict]:
+        """Return a copy with every path crossing the process boundary absolute.
+
+        The worker subprocess runs with cwd=repo_root, so a relative
+        weightsPath would resolve against the repo root instead of the
+        caller's CWD. Resolve against the Python process CWD (where the
+        caller specified the path) before sending.
+        """
+        normalized = []
+        for spec in opponents:
+            spec = dict(spec)
+            if spec.get("kind") == "policy" and spec.get("weightsPath"):
+                spec["weightsPath"] = str(
+                    Path(spec["weightsPath"]).expanduser().resolve()
+                )
+            normalized.append(spec)
+        return normalized
 
     @staticmethod
     def _validate_opponents(opponents: list[dict], player_count: int) -> None:
@@ -210,7 +229,7 @@ class WorkerEnv(gym.Env):
         super().reset(seed=seed)
         options = options or {}
         player_count = int(options.get("playerCount", options.get("player_count", self.player_count)))
-        opponents = list(options.get("opponents", self.opponents))
+        opponents = self._normalize_opponents(list(options.get("opponents", self.opponents)))
         self._validate_opponents(opponents, player_count)
         if seed is None:
             seed = int(self.np_random.integers(0, 2**31 - 1))

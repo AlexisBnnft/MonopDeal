@@ -5,7 +5,7 @@
  *
  * Shaping (spec section 5 values):
  *   win +1 / lose -1 (terminal)
- *   complete set +0.15           (agent's complete-set count increases)
+ *   complete set +0.15           (ONCE per engine set id — see syncSets)
  *   property played +0.02        (property/wildcard card moves hand -> table)
  *   rent collected +0.05         (rent card played; awarded at play time,
  *                                 same timing as playOneGame's rentReward)
@@ -18,14 +18,46 @@
  * Rewards accumulate between agent decisions; the episode runner calls
  * `consume()` when emitting each observation packet.
  *
+ * REWARD-HACKING FIX (completeSet farm): the complete-set bonus is awarded
+ * once per engine-assigned set id (`set-N` via GameEngine.setCounter), tracked
+ * in `rewardedSetIds`. Count-delta tracking was farmable: rearrange is free
+ * (no action cost, no card consumed), so moving a wildcard OUT of a complete
+ * set (breaks it, negative delta never rewards but the count drops) and back
+ * IN (re-completes, positive delta) re-paid +0.15 every ~4 decisions,
+ * infinitely, on a fixed state. The engine preserves the set id across
+ * break/re-complete (the set object survives unless emptied), so id tracking
+ * pays exactly once per set.
+ *
+ * Known acceptable trade-off (bounded, not a farm vector): a set whose id was
+ * already rewarded is never re-rewarded, even if it legitimately re-completes
+ * later — e.g. receiving an already-rewarded complete set back via Deal
+ * Breaker (2 DB cards in deck), or re-completing a set an opponent broke with
+ * a Sly Deal. Each such event consumes deck-bounded cards.
+ *
+ * Audit of the other delta-based rewards (all card-consumption-bounded, none
+ * repeatable on a fixed state):
+ * - propertyPlayed: the card moves hand -> table; table cards never return
+ *   to a hand (no engine mechanism), so each card pays at most once.
+ * - rentCollected / actionPlayed / dtrCombo: the played card leaves hand for
+ *   the discard pile; it can only return via a full draw-pile exhaustion +
+ *   discard reshuffle + redraw, and each replay costs an action. Same
+ *   boundedness as the old PPOTrainer shaping.
+ * - jsnBlock: the engine requires a Just Say No card in hand to refuse
+ *   (respond(false) errors without one), so every +0.10 consumes one of the
+ *   3 JSN cards; a resolved chain marks the rejecter as responded, so the
+ *   same pending action cannot be rejected twice without another JSN card.
+ * - unusedAction: a penalty, bounded by turn count.
+ * - terminal bonuses: once per episode.
+ *
  * Deviations from playOneGame (deliberate, spec section 5 wording):
  * - spec values are used (win +1 / lose -1 / set +0.15 / ...), not the old
  *   DEFAULT_PPO_CONFIG numbers (win 5.0 / lose -2.0 / set 0.3 / ...).
  * - the old per-action opponent-relative set-advantage drip (+0.05/-0.03) is
  *   replaced by the spec's terminal-only opponent-relative bonus.
- * - complete-set deltas are synced after every engine mutation, so a set
- *   completed for the agent by an opponent (e.g. forced-deal swap) also
- *   counts; negative deltas never reward (same as playOneGame).
+ * - complete-set rewards are synced after every engine mutation and paid once
+ *   per set id (see the REWARD-HACKING FIX note above); a set completed for
+ *   the agent by an opponent (e.g. forced-deal swap) also counts the first
+ *   time it is observed complete.
  * - the terminal opponent-relative bonus is applied whenever the episode ends
  *   with a winner (playOneGame applied it only on wins; on a loss
  *   myFinalSets < bestOppFinalSets in practice, so max(0, ...) == 0 anyway).
@@ -72,13 +104,16 @@ function countCompleteSets(state: GameState, playerId: string): number {
 
 export class RewardTracker {
   private acc = 0;
-  private prevCompleteSets = 0;
+  /** Ids of sets already paid the complete-set bonus. The engine assigns each
+   *  PropertySet a stable id (`set-N` via setCounter) that survives
+   *  break/re-complete, so a set is paid exactly once per episode. */
+  private readonly rewardedSetIds = new Set<string>();
 
   constructor(private readonly agentId: string) {}
 
-  reset(state: GameState): void {
+  reset(_state: GameState): void {
     this.acc = 0;
-    this.prevCompleteSets = countCompleteSets(state, this.agentId);
+    this.rewardedSetIds.clear();
   }
 
   add(r: number): void {
@@ -109,15 +144,19 @@ export class RewardTracker {
 
   /**
    * Complete-set shaping after any engine mutation (agent- or opponent-caused).
-   * Only positive deltas reward; prevCompleteSets always tracks the latest
-   * count so re-completions after a steal are rewarded again (same as
-   * playOneGame's prevCompleteSets handling).
+   * Pays +0.15 the first time each set id is observed complete; a set that
+   * breaks and re-completes keeps its id and is never paid again (closes the
+   * free-rearrange in/out farm). Multi-set jumps pay per newly-completed set.
    */
   syncSets(state: GameState): void {
-    const cur = countCompleteSets(state, this.agentId);
-    const delta = cur - this.prevCompleteSets;
-    if (delta > 0) this.acc += REWARD.completeSet * delta;
-    this.prevCompleteSets = cur;
+    const me = state.players.find(p => p.id === this.agentId);
+    if (!me) return;
+    for (const s of me.propertySets) {
+      if (s.isComplete && !this.rewardedSetIds.has(s.id)) {
+        this.rewardedSetIds.add(s.id);
+        this.acc += REWARD.completeSet;
+      }
+    }
   }
 
   /**

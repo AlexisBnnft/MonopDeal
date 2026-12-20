@@ -36,7 +36,12 @@ export const weights = {
   W_STEAL_COST: 10,        // card cost for Sly/Forced Deal
   W_PASSGO_EARLY: 65,
   W_PASSGO_LATE: 20,
-  W_URGENCY: 2,              // multiplier on completion/denial scores vs a 2-set opponent
+  W_URGENCY: 2,              // multiplier on completion/denial scores when the race is threatened
+  W_URGENCY_THRESHOLD: 2,    // opponent threat (complete + W_NEAR_WEIGHT*near-complete) that triggers urgency
+  W_NEAR_WEIGHT: 0.5,        // threat weight of a set one card away from completion
+  W_USE_REARRANGE: 1,        // 1 = use free wildcard rearrangement, 0 = disabled (A/B testing)
+  W_HAND_AWARE: 1,          // 1 = count own hand cards when judging color completability
+  W_PROP_GIFT: 32,          // value per M of properties an opponent will pay with (I receive them)
   W_JSN_RENT: 6,             // JSN any rent >= this
   W_JSN_RENT_LOW: 4,         // JSN rent >= this when bank can't cover it
   W_JSN_RENT_DESPERATE: 4,   // JSN rent >= this vs a 2-set opponent
@@ -125,6 +130,7 @@ function rentCovers(rc: RentCard, color: PropertyColor): boolean {
 interface Analysis {
   colorVal: Record<PropertyColor, number>;
   avail: Record<PropertyColor, number>;
+  handCnt: Record<PropertyColor, number>;
 }
 
 export class HeuristicAI implements AIStrategy {
@@ -150,10 +156,15 @@ export class HeuristicAI implements AIStrategy {
     if (!me) return { type: 'end-turn' };
     const opponents = state.players.filter(p => p.id !== myId);
     const myComplete = completeSetCount(me);
-    const oppMaxComplete = opponents.reduce((m, o) => Math.max(m, completeSetCount(o)), 0);
-    // Urgency: an opponent one set away from winning changes our priorities.
-    const urgency = oppMaxComplete >= 2 ? weights.W_URGENCY : 1;
-    const { colorVal, avail } = this.analyze(state, hand, myId);
+    // Race threat: complete sets + sets one card away from completion.
+    const oppThreat = opponents.reduce((m, o) => {
+      const complete = completeSetCount(o);
+      const near = o.propertySets.filter(s => !s.isComplete && countProps(s) >= SET_SIZE[s.color] - 1).length;
+      return Math.max(m, complete + weights.W_NEAR_WEIGHT * near);
+    }, 0);
+    // Urgency: an opponent close to winning changes our priorities.
+    const urgency = oppThreat >= weights.W_URGENCY_THRESHOLD ? weights.W_URGENCY : 1;
+    const { colorVal, avail, handCnt } = this.analyze(state, hand, myId);
     const actionsLeft = state.actionsRemaining;
 
     interface Cand { score: number; action: AIAction }
@@ -179,9 +190,15 @@ export class HeuristicAI implements AIStrategy {
           score = weights.W_WIN;
         } else {
           score = (completes ? weights.W_COMPLETE * urgency : 0) + colorVal[C] * weights.W_COLOR;
-          if (!completes && count + avail[C] < SET_SIZE[C]) score -= 200; // dead color
+          if (!completes && count + handCnt[C] + avail[C] < SET_SIZE[C]) score -= 200; // dead color
           const incompleteSets = me.propertySets.filter(s => !s.isComplete).length;
           if (count === 0 && incompleteSets >= 3) score -= 30; // avoid spreading thin
+          // Rule 7.4: a set holding only multicolor wildcards cannot charge rent.
+          if (card.type === 'property_wildcard' && (card as WildcardCard).colors === 'all' && !completes) {
+            const dest = me.propertySets.find(s => s.color === C && !s.isComplete);
+            const hasReal = dest?.cards.some(c => c.type === 'property' || (c.type === 'property_wildcard' && (c as WildcardCard).colors !== 'all')) ?? false;
+            if (!hasReal) score -= 15;
+          }
         }
         const opts: PlayCardOpts = card.type === 'property' ? {} : { color: C };
         add(score, { type: 'play-card', cardId: card.id, opts });
@@ -222,7 +239,9 @@ export class HeuristicAI implements AIStrategy {
         for (let k = 0; k <= maxDtr; k++) {
           const amount = base * Math.pow(2, k);
           const expected = payers.reduce((s, p) => s + Math.min(amount, payableValue(p)), 0);
-          const score = expected * weights.W_MONEY - k * weights.W_DTR_ACTION_COST;
+          // Payers who can't cover from their bank pay with properties — which I receive.
+          const gift = payers.reduce((s, p) => s + Math.max(0, Math.min(amount, payableValue(p)) - bankTotal(p)), 0);
+          const score = expected * weights.W_MONEY + gift * weights.W_PROP_GIFT - k * weights.W_DTR_ACTION_COST;
           if (score > bestScore) { bestScore = score; bestK = k; }
         }
         if (bestScore <= 0) continue;
@@ -328,7 +347,8 @@ export class HeuristicAI implements AIStrategy {
       const richest = [...opponents].sort((a, b) => payableValue(b) - payableValue(a))[0];
       if (richest && payableValue(richest) > 0) {
         const gain = Math.min(5, payableValue(richest));
-        add(gain * weights.W_MONEY - 15, {
+        const gift = Math.max(0, gain - bankTotal(richest));
+        add(gain * weights.W_MONEY + gift * weights.W_PROP_GIFT - 15, {
           type: 'play-card', cardId: debtCollector.id,
           opts: { targetPlayerId: richest.id },
         });
@@ -341,7 +361,8 @@ export class HeuristicAI implements AIStrategy {
       const payers = opponents.filter(o => payableValue(o) > 0);
       if (payers.length > 0) {
         const gain = payers.reduce((s, p) => s + Math.min(2, payableValue(p)), 0);
-        add(gain * weights.W_MONEY - 10, { type: 'play-card', cardId: birthday.id, opts: {} });
+        const gift = payers.reduce((s, p) => s + Math.max(0, Math.min(2, payableValue(p)) - bankTotal(p)), 0);
+        add(gain * weights.W_MONEY + gift * weights.W_PROP_GIFT - 10, { type: 'play-card', cardId: birthday.id, opts: {} });
       }
     }
 
@@ -385,6 +406,50 @@ export class HeuristicAI implements AIStrategy {
     let best = cands[0];
     for (const c of cands) if (c.score > best.score) best = c;
     return best.action;
+  }
+
+  // ─── Free wildcard rearrangement (engine rule Fix 10, no action cost) ──
+
+  chooseRearrange(state: GameState, hand: AnyCard[], myId: string): { cardId: string; toColor: PropertyColor }[] {
+    if (!weights.W_USE_REARRANGE) return [];
+    if (state.phase === 'finished' || state.winnerId) return [];
+    const me = state.players.find(p => p.id === myId);
+    if (!me) return [];
+    const myComplete = completeSetCount(me);
+    const { colorVal } = this.analyze(state, hand, myId);
+
+    let best: { cardId: string; toColor: PropertyColor; score: number } | null = null;
+
+    for (const set of me.propertySets) {
+      for (const card of set.cards) {
+        if (card.type !== 'property_wildcard') continue;
+        const wc = card as WildcardCard;
+        const colors = wc.colors === 'all' ? PROPERTY_COLORS : wc.colors;
+        for (const C of colors) {
+          if (C === set.color) continue;
+          const destCount = effectiveCount(me, C);
+          const destCompletes = destCount + 1 >= SET_SIZE[C];
+          const srcCountAfter = countProps(set) - 1;
+          const srcBreaks = set.isComplete && srcCountAfter < SET_SIZE[set.color];
+          const completeAfter = myComplete - (srcBreaks ? 1 : 0) + (destCompletes ? 1 : 0);
+          const wins = destCompletes && completeAfter >= 3;
+
+          let score: number;
+          if (wins) {
+            score = weights.W_WIN;
+          } else {
+            score = 0;
+            if (destCompletes && !srcBreaks) score += weights.W_COMPLETE; // net +1 set, free
+            score += (colorVal[C] - colorVal[set.color]) * weights.W_COLOR * 0.5; // better color alignment
+            if (srcBreaks) score -= 200; // never break a complete set unless it wins
+            if (!destCompletes && destCount === 0) score -= 20; // don't scatter wildcards into new sets
+          }
+          if (score > (best?.score ?? 0)) best = { cardId: card.id, toColor: C, score };
+        }
+      }
+    }
+
+    return best && best.score > 0 ? [{ cardId: best.cardId, toColor: best.toColor }] : [];
   }
 
   // ─── Responses ────────────────────────────────────────────────────────
@@ -505,6 +570,7 @@ export class HeuristicAI implements AIStrategy {
       }
     }
 
+
     const totalPayable = cards.reduce((s, c) => s + c.value, 0);
     const need = Math.min(amount, totalPayable);
     if (need <= 0) return [];
@@ -549,6 +615,7 @@ export class HeuristicAI implements AIStrategy {
 
     const keep = (card: AnyCard): number => {
       if (card.type === 'money') return 30 + card.value * 3;
+      const hasRent = hand.some(c => c.type === 'rent');
 
       if (card.type === 'action') {
         switch (card.actionType) {
@@ -556,7 +623,7 @@ export class HeuristicAI implements AIStrategy {
           case 'deal_breaker': return 90;
           case 'sly_deal': return 50;
           case 'forced_deal': return 50;
-          case 'double_the_rent': return 45;
+          case 'double_the_rent': return hasRent ? 45 : 15;
           case 'pass_go': return 40;
           case 'debt_collector': return 35;
           case 'its_my_birthday': return 30;
@@ -645,7 +712,21 @@ export class HeuristicAI implements AIStrategy {
     const seen = this.seenCounts(state, hand);
     const colorVal = emptyColorRecord();
     const avail = emptyColorRecord();
-    if (!me) return { colorVal, avail };
+    const handCnt = emptyColorRecord();
+    if (!me) return { colorVal, avail, handCnt };
+
+    // Cards in my own hand also make a color completable (they are subtracted
+    // from the deck profile in seenCounts, so count them separately).
+    if (weights.W_HAND_AWARE) {
+      for (const c of hand) {
+        if (c.type === 'property') handCnt[c.color]++;
+        else if (c.type === 'property_wildcard') {
+          const w = c as WildcardCard;
+          const colors = w.colors === 'all' ? PROPERTY_COLORS : w.colors;
+          for (const col of colors) handCnt[col]++;
+        }
+      }
+    }
 
     for (const C of PROPERTY_COLORS) {
       const size = SET_SIZE[C];
@@ -653,7 +734,7 @@ export class HeuristicAI implements AIStrategy {
       const complete = me.propertySets.some(s => s.color === C && s.isComplete);
       const a = Math.max(0, seen.real[C]) + Math.max(0, seen.wc[C]);
       avail[C] = a;
-      const alive = count + a >= size;
+      const alive = count + handCnt[C] + a >= size;
       const maxRent = RENT_VALUES[C][RENT_VALUES[C].length - 1];
 
       let v = 0;
@@ -665,6 +746,6 @@ export class HeuristicAI implements AIStrategy {
       if (complete) v += 0.5;                         // doubling up is possible
       colorVal[C] = v;
     }
-    return { colorVal, avail };
+    return { colorVal, avail, handCnt };
   }
 }

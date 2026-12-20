@@ -24,6 +24,7 @@
  */
 
 import { GameEngine } from '../../server/src/game/GameEngine.js';
+import type { AnyCard } from '@monopoly-deal/shared';
 import type { AIStrategy } from '../../server/src/game/ai/types.js';
 import { DecisionDriver } from '../../server/src/game/ai/decisions/DecisionDriver.js';
 import { payablePool } from '../../server/src/game/ai/decisions/contexts.js';
@@ -54,6 +55,15 @@ export interface EpisodeOptions {
 }
 
 const DEFAULT_MAX_ITERATIONS = 3000;
+
+/**
+ * Feed the full public discard pile to strategies that support it
+ * (e.g. HeuristicAI's card counting) — same convention as the old Simulator.
+ */
+function feedDiscardPile(strategy: AIStrategy, engine: GameEngine): void {
+  const s = strategy as AIStrategy & { setDiscardPile?: (cards: AnyCard[]) => void };
+  if (typeof s.setDiscardPile === 'function') s.setDiscardPile(engine.getFullDiscardPile());
+}
 
 export function playEpisode(seats: SeatSpec[], opts: EpisodeOptions = {}): EpisodeResult {
   const maxIterations = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
@@ -122,6 +132,7 @@ export function playEpisode(seats: SeatSpec[], opts: EpisodeOptions = {}): Episo
           handled = true;
           break;
         }
+        feedDiscardPile(strategy, engine);
         const response = strategy.chooseResponse(state, engine.getHand(targetId), targetId, pa);
         const r = respondRobust(
           engine, state, targetId,
@@ -162,6 +173,7 @@ export function playEpisode(seats: SeatSpec[], opts: EpisodeOptions = {}): Episo
         continue;
       }
       if (hand.length > 7) {
+        feedDiscardPile(strategy, engine);
         const ids = strategy.chooseDiscard(hand);
         const r = engine.discard(currentId, ids);
         if (r.error) engine.discard(currentId, hand.slice(7).map(c => c.id));
@@ -181,6 +193,7 @@ export function playEpisode(seats: SeatSpec[], opts: EpisodeOptions = {}): Episo
         errors++;
         continue;
       }
+      feedDiscardPile(strategy, engine);
       const action = strategy.chooseAction(state, engine.getHand(currentId), currentId);
       if (!action || action.type === 'end-turn') {
         engine.endTurn(currentId);

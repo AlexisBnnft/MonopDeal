@@ -2,9 +2,11 @@
  * record.ts — in-process behavior-cloning data recorder.
  *
  * Runs full Monopoly Deal games (2-player and 4-player mix) where ONE seat is
- * a teacher (legacy HardAI loading the old Elo-1519 best-model.json, or a
- * heuristic: MediumAI / HoarderAI / AggressiveAI) and the other seats are
- * heuristics driven Simulator-style. Every teacher decision is replayed
+ * a teacher (HeuristicAI, legacy HardAI loading the old Elo-1519
+ * best-model.json, or a heuristic: MediumAI / HoarderAI / AggressiveAI) and
+ * the other seats are heuristics driven Simulator-style. Strategies that
+ * support card counting (HeuristicAI) are fed the full public discard pile
+ * before every decision, mirroring Simulator.feedDiscardPile. Every teacher decision is replayed
  * through the NEW DecisionDriver primitive action space (128 actions) via
  * ActionMapper, and each primitive step records:
  *
@@ -29,7 +31,8 @@
  *     themselves trained under this rule), so no counter decisions appear.
  *   - The legacy HardAI wrapper does not expose setDiscardPile, so the old
  *     PPO teacher runs without discard-pile card-counting features (same as
- *     the old Simulator's treatment of HardAI).
+ *     the old Simulator's treatment of HardAI). HeuristicAI IS fed the full
+ *     discard pile, matching how the Simulator drives it.
  *   - Observations are encoded WITHOUT the discard pile, matching
  *     DriverPolicyStrategy (the new stack's live-play path).
  *   - The deck shuffle is not seeded (GameEngine uses Math.random).
@@ -39,7 +42,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { endianness } from 'os';
-import type { GameState, PendingAction } from '@monopoly-deal/shared';
+import type { AnyCard, GameState, PendingAction } from '@monopoly-deal/shared';
 import { GameEngine } from '../../../server/src/game/GameEngine.js';
 import { DecisionDriver } from '../../../server/src/game/ai/decisions/DecisionDriver.js';
 import { payablePool } from '../../../server/src/game/ai/decisions/contexts.js';
@@ -50,6 +53,7 @@ import { MediumAI } from '../../../server/src/game/ai/MediumAI.js';
 import { HoarderAI } from '../../../server/src/game/ai/HoarderAI.js';
 import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { EasyAI } from '../../../server/src/game/ai/EasyAI.js';
+import { HeuristicAI } from '../../../server/src/game/ai/HeuristicAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import {
   ActionMapper, decisionInfoOf, intentFromAction, intentFromDiscard, intentFromResponse,
@@ -59,13 +63,17 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ─── Teachers / opponents ──────────────────────────────────────────────────
 
-export type TeacherKind = 'hard' | 'medium' | 'hoarder' | 'aggressive';
-const TEACHER_ROTATION: TeacherKind[] = ['hard', 'medium', 'hoarder', 'aggressive'];
-const TEACHER_KINDS: TeacherKind[] = ['hard', 'medium', 'hoarder', 'aggressive'];
+export type TeacherKind = 'hard' | 'medium' | 'hoarder' | 'aggressive' | 'heuristic';
+const TEACHER_ROTATION: TeacherKind[] = ['hard', 'medium', 'hoarder', 'aggressive', 'heuristic'];
+const TEACHER_KINDS: TeacherKind[] = ['hard', 'medium', 'hoarder', 'aggressive', 'heuristic'];
 
 const teacherCache = new Map<TeacherKind, AIStrategy>();
 
 function makeTeacher(kind: TeacherKind): AIStrategy {
+  // HeuristicAI is stateful (card counting over the discard pile + last-seen
+  // state for chooseDiscard), so it gets a fresh instance per game; the other
+  // teachers are stateless (or, for HardAI, expensive to construct) and cached.
+  if (kind === 'heuristic') return new HeuristicAI();
   let t = teacherCache.get(kind);
   if (!t) {
     switch (kind) {
@@ -100,6 +108,14 @@ function hardModelAvailable(): boolean {
 // ─── Engine-side fallbacks (keep the game alive when a macro cannot be
 // ─── mapped; the affected decision is counted as skipped, not recorded) ────
 
+/** Feed the full public discard pile to strategies that support card
+ *  counting (HeuristicAI, PPOStrategy), mirroring Simulator.feedDiscardPile.
+ *  Strategies without setDiscardPile (incl. the HardAI wrapper) are skipped. */
+function feedDiscardPile(engine: GameEngine, strategy: AIStrategy): void {
+  const s = strategy as AIStrategy & { setDiscardPile?: (cards: AnyCard[]) => void };
+  if (typeof s.setDiscardPile === 'function') s.setDiscardPile(engine.getFullDiscardPile());
+}
+
 function fallbackRespond(engine: GameEngine, playerId: string): { error?: string } {
   const me = engine.getState().players.find(p => p.id === playerId);
   if (!me) return { error: 'player not found' };
@@ -115,6 +131,7 @@ function heuristicRespond(
   pa: PendingAction, state: GameState,
 ): { error?: string } {
   const hand = engine.getHand(targetId);
+  feedDiscardPile(engine, strategy);
   const response = strategy.chooseResponse(state, hand, targetId, pa);
   let r = engine.respond(targetId, response.accept, response.accept ? response.paymentCardIds : undefined);
   if (r.error) r = fallbackRespond(engine, targetId);
@@ -203,6 +220,7 @@ export function playOneGame(opts: {
       if (targetId === teacherId) {
         stats.macros++;
         const hand = engine.getHand(teacherId);
+        feedDiscardPile(engine, teacher);
         const response = teacher.chooseResponse(state, hand, teacherId, pa);
         const res = mapper.apply(intentFromResponse(response), onStep);
         if (res.adjusted) stats.adjusted++;
@@ -225,6 +243,7 @@ export function playOneGame(opts: {
       const dp = driver.current();
       if (dp && dp.kind === 'discard') {
         stats.macros++;
+        feedDiscardPile(engine, teacher);
         const ids = teacher.chooseDiscard(hand);
         const res = mapper.apply(intentFromDiscard(ids), onStep);
         if (res.adjusted) stats.adjusted++;
@@ -237,6 +256,7 @@ export function playOneGame(opts: {
       }
       if (dp && dp.kind === 'turn-action') {
         stats.macros++;
+        feedDiscardPile(engine, teacher);
         const action = teacher.chooseAction(state, hand, teacherId);
         const res = mapper.apply(intentFromAction(action), onStep);
         if (res.adjusted) stats.adjusted++;
@@ -268,6 +288,7 @@ export function playOneGame(opts: {
     if (state.turnPhase === 'draw') { engine.draw(currentId); continue; }
     if (state.turnPhase === 'discard') {
       if (hand.length > 7) {
+        feedDiscardPile(engine, strategy);
         const ids = strategy.chooseDiscard(hand);
         let r = engine.discard(currentId, ids);
         if (r.error) r = engine.discard(currentId, hand.slice(7).map(c => c.id));
@@ -280,6 +301,7 @@ export function playOneGame(opts: {
     }
     if (state.turnPhase === 'action') {
       if (state.actionsRemaining <= 0) { engine.endTurn(currentId); continue; }
+      feedDiscardPile(engine, strategy);
       const action = strategy.chooseAction(state, hand, currentId);
       if (!action || action.type === 'end-turn') { engine.endTurn(currentId); continue; }
       const r = engine.playCard(currentId, action.cardId, action.opts);
@@ -324,11 +346,11 @@ function parseArgs(argv: string[]): CliArgs {
         if (val === 'mix' || TEACHER_KINDS.includes(val as TeacherKind)) {
           args.teacher = val as CliArgs['teacher'];
         } else {
-          throw new Error(`Unknown --teacher '${val}' (expected hard|medium|hoarder|aggressive|mix)`);
+          throw new Error(`Unknown --teacher '${val}' (expected hard|medium|hoarder|aggressive|heuristic|mix)`);
         }
         break;
       case '--help':
-        console.log('usage: record.ts [--games N] [--out DIR] [--teacher hard|medium|hoarder|aggressive|mix]');
+        console.log('usage: record.ts [--games N] [--out DIR] [--teacher hard|medium|hoarder|aggressive|heuristic|mix]');
         process.exit(0);
         break;
       default:

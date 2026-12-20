@@ -113,6 +113,8 @@ export class ActionMapper {
   private discardQueue: string[] = [];
   private discardInitialized = false;
   private macroAdjusted = false;
+  /** Specific reason for the last match() failure, for skip diagnostics. */
+  private lastFailure = '';
 
   constructor(
     private driver: DecisionDriver,
@@ -149,8 +151,9 @@ export class ActionMapper {
       const idx = this.match(dp, intent);
       if (idx < 0) {
         const where = `${dp.kind}${dp.paramKind ? `/${dp.paramKind}` : ''}`;
+        const why = this.lastFailure ? ` (${this.lastFailure})` : '';
         this.abortOpenChain();
-        return { ok: false, steps, adjusted: this.macroAdjusted, error: `no candidate matches intent at ${where}` };
+        return { ok: false, steps, adjusted: this.macroAdjusted, error: `no candidate matches intent at ${where}${why}` };
       }
 
       onStep(dp, idx);
@@ -172,6 +175,7 @@ export class ActionMapper {
   // ─── Candidate matching (mutates shadow state to post-choose values) ────
 
   private match(dp: DecisionPoint, intent: TeacherIntent): number {
+    this.lastFailure = '';
     switch (dp.kind) {
       case 'turn-action': return this.matchTurnAction(dp, intent);
       case 'param': return this.matchParam(dp, intent);
@@ -184,27 +188,48 @@ export class ActionMapper {
 
   private matchTurnAction(dp: DecisionPoint, intent: TeacherIntent): number {
     if (intent.kind === 'end-turn') {
-      return dp.mask[IDX_END_TURN] ? IDX_END_TURN : -1;
+      if (dp.mask[IDX_END_TURN]) return IDX_END_TURN;
+      this.lastFailure = 'end-turn masked';
+      return -1;
     }
-    if (intent.kind !== 'play-card') return -1;
+    if (intent.kind !== 'play-card') {
+      this.lastFailure = `intent ${intent.kind} at turn-action`;
+      return -1;
+    }
 
     const hand = this.engine.getHand(this.myId);
     const sorted = sortHand(hand);
     const slot = sorted.findIndex(c => c.id === intent.cardId);
-    if (slot < 0 || slot >= MAX_HAND_SLOTS) return -1;
+    if (slot < 0) {
+      this.lastFailure = `card ${intent.cardId} not in hand (hand=${hand.length})`;
+      return -1;
+    }
+    if (slot >= MAX_HAND_SLOTS) {
+      this.lastFailure = `card in hand slot ${slot} >= ${MAX_HAND_SLOTS} (hand=${hand.length})`;
+      return -1;
+    }
 
     if (intent.opts.asMoney) {
       const idx = IDX_BANK_SLOT_BASE + slot;
-      if (!dp.mask[idx]) return -1;
-      this.committed = true; // engine.playCard(asMoney) commits immediately
-      return idx;
+      if (dp.mask[idx]) {
+        this.committed = true; // engine.playCard(asMoney) commits immediately
+        return idx;
+      }
+      this.lastFailure = `bank slot ${slot} masked (card type not bankable?)`;
+      return -1;
     }
 
     const idx = IDX_PLAY_SLOT_BASE + slot;
-    if (!dp.mask[idx]) return -1;
+    if (!dp.mask[idx]) {
+      this.lastFailure = `play slot ${slot} masked (no completable param chain)`;
+      return -1;
+    }
     const card = sorted[slot];
     const chain = defaultChainFor(card);
-    if (!chain) return -1; // bank-only card played as an action (JSN / DTR)
+    if (!chain) {
+      this.lastFailure = `${card.name} not playable in default mode`;
+      return -1;
+    }
     if (chain.length === 0) {
       this.committed = true; // immediate play (money / property / pass_go / birthday)
       return idx;
@@ -268,7 +293,13 @@ export class ActionMapper {
       }
       if (hit) { k = j; break; }
     }
-    if (k < 0) return -1;
+    if (k < 0) {
+      const want = kind === 'rent-dtr'
+        ? `dtr=${JSON.stringify(opts.doubleTheRentCardIds ?? [])}`
+        : `want ${JSON.stringify(opts)}`;
+      this.lastFailure = `${kind}: no candidate matches ${want} (candidates=${maxK})`;
+      return -1;
+    }
 
     // Mirror DecisionDriver.chooseParam's opts mutation exactly.
     const cand = pc[k];

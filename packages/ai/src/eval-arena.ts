@@ -3,7 +3,7 @@
  * `monopdeal-ppo-v2` policy checkpoint against the heuristic bots.
  *
  * Plays N games (default 300) against EACH heuristic (RandomAI, EasyAI,
- * MediumAI, AggressiveAI, HoarderAI) in a 2-player setting (policy + 1
+ * MediumAI, AggressiveAI, HoarderAI, HeuristicAI) in a 2-player setting (policy + 1
  * heuristic) and a 4-player setting (policy + 3 copies of the same heuristic),
  * in-process via the shared episode runner (arena-runner.ts). The policy seat
  * is driven greedily (argmax) through DecisionDriver + InferNetwork; heuristic
@@ -29,6 +29,7 @@ import { EasyAI } from '../../server/src/game/ai/EasyAI.js';
 import { MediumAI } from '../../server/src/game/ai/MediumAI.js';
 import { AggressiveAI } from '../../server/src/game/ai/AggressiveAI.js';
 import { HoarderAI } from '../../server/src/game/ai/HoarderAI.js';
+import { HeuristicAI } from '../../server/src/game/ai/HeuristicAI.js';
 import type { AIStrategy } from '../../server/src/game/ai/types.js';
 import { playEpisode, type SeatSpec } from './arena-runner.js';
 
@@ -42,6 +43,7 @@ const OPPONENTS: { name: string; make: () => AIStrategy }[] = [
   { name: 'MediumAI', make: () => new MediumAI() },
   { name: 'AggressiveAI', make: () => new AggressiveAI() },
   { name: 'HoarderAI', make: () => new HoarderAI() },
+  { name: 'HeuristicAI', make: () => new HeuristicAI() },
 ];
 
 const SETTINGS = [2, 4] as const;

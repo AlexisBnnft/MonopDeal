@@ -110,6 +110,21 @@ export function simulateGame(agents: AgentEntry[]): GameResult | null {
         continue;
       }
 
+      // Optional free wildcard rearrangement (engine rule Fix 10) — strategies
+      // opt in via chooseRearrange. Loops until the strategy returns no move.
+      if (strategy.chooseRearrange) {
+        for (let r = 0; r < 5; r++) {
+          state = engine.getState();
+          if (state.phase === 'finished') break;
+          const moves = strategy.chooseRearrange(state, engine.getHand(currentId), currentId);
+          if (!moves || moves.length === 0) break;
+          const rearranged = engine.rearrange(currentId, moves[0].cardId, moves[0].toColor);
+          if (rearranged.error) break;
+        }
+        state = engine.getState();
+        if (state.phase === 'finished') continue;
+      }
+
       feedDiscardPile(strategy);
       const action = strategy.chooseAction(state, hand, currentId);
       if (!action || action.type === 'end-turn') {

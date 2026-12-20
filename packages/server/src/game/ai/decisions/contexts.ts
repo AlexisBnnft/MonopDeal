@@ -27,6 +27,15 @@ export function propCount(set: PropertySet): number {
   return n;
 }
 
+/** Règle 7.4 (miroir du moteur, GameEngine.playRent) : un set ne contenant
+ *  que des jokers multicolores ('all') ne peut pas charger de loyer — il faut
+ *  au moins une vraie propriété ou un joker 2-couleurs dans le set. */
+export function hasRealProperty(set: PropertySet): boolean {
+  return set.cards.some(c =>
+    c.type === 'property' ||
+    (c.type === 'property_wildcard' && (c as WildcardCard).colors !== 'all'));
+}
+
 export function opponentsOf(state: GameState, myId: string): Player[] {
   return state.players.filter(p => p.id !== myId);
 }
@@ -59,14 +68,15 @@ export function eligibleUpgradeColors(me: Player, needsHouse: boolean): Property
   });
 }
 
-/** Colors a rent card can charge on where I have >= 1 property,
- *  PROPERTY_COLORS order. */
+/** Colors a rent card can charge on where I have >= 1 property and the set
+ *  satisfies rule 7.4 (hasRealProperty — a multicolor-wildcard-only set cannot
+ *  charge rent, mirroring the engine), PROPERTY_COLORS order. */
 export function rentColorsFor(card: AnyCard, me: Player): PropertyColor[] {
   if (card.type !== 'rent') return [];
   const valid = card.colors === 'all' ? PROPERTY_COLORS : card.colors;
   return PROPERTY_COLORS.filter(c =>
     (valid as PropertyColor[]).includes(c) &&
-    me.propertySets.some(s => s.color === c && propCount(s) >= 1));
+    me.propertySets.some(s => s.color === c && hasRealProperty(s)));
 }
 
 export interface TableWildcard {

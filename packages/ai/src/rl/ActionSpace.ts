@@ -185,6 +185,14 @@ function buildDefaultPlay(card: AnyCard, me: Player): AIAction | null {
     }
   }
   if (card.type === 'rent') {
+    // Wild rent (colors 'all') requires a target player — the engine always
+    // rejects it without one ("Wild rent requires selecting a target player").
+    // Never offer it on the default slot: it is only playable via the targeted
+    // slots (21..50, which set targetPlayerId) and DTR combos (which auto-target
+    // the richest opponent). Mirrors the new stack, where the driver's param
+    // chain forces a rent-target step for wild rent (decisions/contexts.ts
+    // defaultChainFor: ['rent-color', 'rent-target', 'rent-dtr']).
+    if (card.colors === 'all') return null;
     return buildUntargetedRent(card, me);
   }
   return null;
@@ -260,6 +268,13 @@ function buildUntargetedRent(card: AnyCard, me: Player): AIAction | null {
   for (const color of colors) {
     const set = me.propertySets.find(s => s.color === color);
     if (!set || set.cards.length === 0) continue;
+    // Rule 7.4 (engine mirror, GameEngine.playRent): a set containing only
+    // multicolor wildcards cannot charge rent — without this filter the legacy
+    // stack emits engine-rejected rents that the simulator silently swallows.
+    const hasRealProperty = set.cards.some(c =>
+      c.type === 'property' ||
+      (c.type === 'property_wildcard' && (c as WildcardCard).colors !== 'all'));
+    if (!hasRealProperty) continue;
     const propCount = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
     const rentIdx = Math.min(propCount, RENT_VALUES[color].length) - 1;
     let amount = RENT_VALUES[color][rentIdx] || 0;

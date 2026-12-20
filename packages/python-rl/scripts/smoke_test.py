@@ -17,7 +17,8 @@ Checks:
   2. PPO: a 200-timestep learn() burst; all per-update losses finite, value
      loss decrease-or-stable across epochs within each update (fixed batch),
      and per-update total loss within a no-divergence band.
-  3. Checkpoint save/load roundtrip (state dicts + step count + forward pass).
+  3. Checkpoint save/load roundtrip (state dicts + step count + forward pass)
+     and v2 JSON export->load weights roundtrip (transpose-back check).
 
 Exit code 0 on PASS, 1 on FAIL.
 """
@@ -37,7 +38,14 @@ PYTHON_RL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PYTHON_RL_DIR))
 
-from monopdeal_rl import PPO, PPOConfig, TorchPolicy, WorkerEnv  # noqa: E402
+from monopdeal_rl import (  # noqa: E402
+    PPO,
+    PPOConfig,
+    TorchPolicy,
+    WorkerEnv,
+    export_weights,
+    load_v2_weights,
+)
 
 REAL_WORKER = REPO_ROOT / "packages" / "ai" / "dist" / "worker.mjs"
 MOCK_WORKER = Path(__file__).resolve().parent / "mock_worker.mjs"
@@ -196,6 +204,21 @@ def main() -> int:
             check(
                 torch.allclose(lp1, lp2) and torch.allclose(v1, v2),
                 "forward pass identical after reload",
+            )
+
+            # v2 JSON weights roundtrip: export -> load into a fresh policy
+            # must reproduce the same forward pass (validates the [in,out]
+            # <-> [out,in] transpose in load_v2_weights).
+            json_path = Path(tmp) / "weights.json"
+            export_weights(ppo.policy, json_path, checkpoint_id="smoke")
+            policy3 = TorchPolicy()
+            meta = load_v2_weights(policy3, json_path)
+            check(meta.get("format") == "monopdeal-ppo-v2", f"v2 JSON metadata roundtrip ({meta})")
+            with torch.no_grad():
+                lp3, v3 = policy3(obs_t, mask_t)
+            check(
+                torch.allclose(lp1, lp3, atol=1e-6) and torch.allclose(v1, v3, atol=1e-6),
+                "forward pass identical after v2 JSON export->load roundtrip",
             )
     finally:
         env2.close()

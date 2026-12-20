@@ -138,6 +138,13 @@ export class AggressiveAI implements AIStrategy {
       for (const color of colors) {
         const set = me.propertySets.find(s => s.color === color);
         if (!set || set.cards.length === 0) continue;
+        // Règle 7.4 (miroir du moteur) : un set ne contenant que des jokers
+        // multicolores ne peut pas charger de loyer — sans ce filtre, le coup
+        // est refusé par le serveur.
+        const hasRealProperty = set.cards.some(c =>
+          c.type === 'property' ||
+          (c.type === 'property_wildcard' && (c as WildcardCard).colors !== 'all'));
+        if (!hasRealProperty) continue;
         const propCount = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
         const rentIdx = Math.min(propCount, RENT_VALUES[color].length) - 1;
         let amount = RENT_VALUES[color][rentIdx] || 0;

@@ -12,6 +12,10 @@ Run from packages/python-rl with the venv python:
   # resume from a checkpoint
   .venv/bin/python scripts/train.py --timesteps 200000 --resume data/checkpoints/latest.pt
 
+  # fine-tune from a weights-only v2 init (e.g. behavior-cloning pretrain)
+  .venv/bin/python scripts/train.py --timesteps 500000 --workers 8 --stage mixed \
+      --self-play --init ../ai/data/pretrained-init-aligned.json --export-best ../ai/data/ppo-v2-best.json
+
 Curriculum stages mirror the old TS train.ts opponent mixes (Random -> Easy ->
 Medium -> Aggressive/Hoarder mix), with promotion on rolling 2-player-style
 win rate vs the stage's promote_on opponent. Self-play passes frozen
@@ -44,6 +48,7 @@ from monopdeal_rl import (  # noqa: E402
     WorkerEnv,
     evaluate_policy,
     export_weights,
+    load_v2_weights,
 )
 
 DEFAULT_BEST_MODEL = REPO_ROOT / "packages" / "ai" / "data" / "best-model.json"
@@ -92,7 +97,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--player-count", type=int, default=2, choices=[2, 3, 4])
     p.add_argument("--self-play", action="store_true", help="mix frozen league checkpoints into opponents")
     p.add_argument("--self-play-prob", type=float, default=0.15, help="per-seat probability of a league opponent")
-    p.add_argument("--resume", type=str, default=None, help="checkpoint .pt to resume from")
+    p.add_argument("--resume", type=str, default=None, help="checkpoint .pt to resume from (model+optimizer+steps)")
+    p.add_argument(
+        "--init",
+        type=str,
+        default=None,
+        help="weights-only init from a monopdeal-ppo-v2 export JSON (e.g. a BC pretrained "
+        "init); starts from those weights with a fresh optimizer. Mutually exclusive with --resume.",
+    )
     p.add_argument("--eval-every", type=int, default=4096, help="timesteps between evals")
     p.add_argument("--eval-episodes", type=int, default=20, help="greedy eval episodes per eval")
     p.add_argument(
@@ -164,6 +176,9 @@ class League:
 
 def main() -> int:
     args = parse_args()
+    if args.resume and args.init:
+        print("error: --resume and --init are mutually exclusive", file=sys.stderr)
+        return 2
     rng = random.Random(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -185,7 +200,15 @@ def main() -> int:
         minibatch_size=args.minibatch_size,
         seed=args.seed,
     )
-    ppo = PPO(envs, TorchPolicy(), config)
+    policy = TorchPolicy()
+    if args.init:
+        meta = load_v2_weights(policy, args.init)
+        print(
+            f"[init] loaded weights-only init from {args.init} "
+            f"(checkpointId={meta.get('checkpointId')!r}, trainedAt={meta.get('trainedAt')!r}); "
+            "fresh optimizer, num_steps=0"
+        )
+    ppo = PPO(envs, policy, config)
     if args.resume:
         ppo.load(args.resume)
         print(f"[resume] loaded {args.resume} (num_steps={ppo.num_steps})")
@@ -213,6 +236,8 @@ def main() -> int:
     print("=" * 72)
     print("MonopDeal PPO training (PyTorch, stdio worker bridge)")
     print(f"  timesteps      : {args.timesteps} (resuming at {ppo.num_steps})")
+    if args.init:
+        print(f"  weights init   : {args.init} (weights-only, fresh optimizer)")
     print(f"  workers        : {len(envs)} x rollout_steps={config.rollout_steps_per_env}")
     print(f"  stage          : {STAGE_ORDER[state['stage_idx']]}"
           f"{' (fixed)' if args.no_promote else ' (auto-promote)'}")

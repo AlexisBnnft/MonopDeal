@@ -34,6 +34,12 @@
  *     moves are applied directly (not recorded); teacher moves go through the
  *     DecisionDriver and ARE recorded as primitive sequences (31/82+i/32+k),
  *     with the mode-exit skip (81) recorded when the teacher stops.
+ *   - Macro atomicity: a teacher macro's recorded steps are buffered and only
+ *     flushed to the dataset if the macro completes cleanly. Macros the
+ *     engine rejects at commit (aligned-engine rules the primitive space
+ *     cannot express, e.g. rule-7.4 rents on multicolor-wildcard-only sets,
+ *     wasted Deal Breakers, orphan steals) are counted as skipped and leave
+ *     NO partial records behind.
  *   - The legacy HardAI wrapper does not expose setDiscardPile, so the old
  *     PPO teacher runs without discard-pile card-counting features (same as
  *     the old Simulator's treatment of HardAI). HeuristicAI IS fed the full
@@ -63,6 +69,7 @@ import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import {
   ActionMapper, decisionInfoOf, intentFromAction, intentFromDiscard, intentFromResponse,
   intentFromRearrange,
+  type MapResult, type TeacherIntent,
 } from './mapAction.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -200,12 +207,47 @@ export function playOneGame(opts: {
     stats.skipReasons[reason] = (stats.skipReasons[reason] ?? 0) + 1;
   };
 
+  // Recorded steps go through a sink: normally straight to onRecord, but
+  // during a macro they are buffered and only flushed if the macro completes
+  // cleanly. A failed macro (e.g. an engine-rejected play such as a rule-7.4
+  // rent on a multicolor-wildcard-only set, a wasted Deal Breaker, or an
+  // orphan steal the primitive space cannot express) must not leave polluted
+  // prefix steps in the dataset.
+  interface StepRec { obs: Float32Array; mask: boolean[]; action: number }
+  let stepSink: StepRec[] | null = null;
   const onStep = (dp: DecisionPoint, index: number) => {
     const st = engine.getState();
     const hand = engine.getHand(teacherId);
-    const obs = encodeState(st, hand, teacherId, decisionInfoOf(dp));
-    onRecord(obs, dp.mask, index);
-    stats.decisions++;
+    const rec: StepRec = {
+      obs: encodeState(st, hand, teacherId, decisionInfoOf(dp)),
+      mask: dp.mask,
+      action: index,
+    };
+    if (stepSink) {
+      stepSink.push(rec);
+    } else {
+      onRecord(rec.obs, rec.mask, rec.action);
+      stats.decisions++;
+    }
+  };
+
+  const applyMacro = (intent: TeacherIntent): MapResult => {
+    const buf: StepRec[] = [];
+    const prev = stepSink;
+    stepSink = buf;
+    let res: MapResult;
+    try {
+      res = mapper.apply(intent, onStep);
+    } finally {
+      stepSink = prev;
+    }
+    if (res.ok) {
+      for (const r of buf) {
+        onRecord(r.obs, r.mask, r.action);
+        stats.decisions++;
+      }
+    }
+    return res;
   };
 
   let iterations = 0;
@@ -228,7 +270,7 @@ export function playOneGame(opts: {
         const hand = engine.getHand(teacherId);
         feedDiscardPile(engine, teacher);
         const response = teacher.chooseResponse(state, hand, teacherId, pa);
-        const res = mapper.apply(intentFromResponse(response), onStep);
+        const res = applyMacro(intentFromResponse(response));
         if (res.adjusted) stats.adjusted++;
         if (!res.ok) {
           noteSkip(res);
@@ -263,7 +305,7 @@ export function playOneGame(opts: {
           const moves = teacher.chooseRearrange(st, engine.getHand(teacherId), teacherId);
           if (!moves || moves.length === 0) break;
           stats.macros++;
-          const res = mapper.apply(intentFromRearrange(moves[0]), onStep);
+          const res = applyMacro(intentFromRearrange(moves[0]));
           if (res.adjusted) stats.adjusted++;
           if (!res.ok) {
             noteSkip(res);
@@ -287,7 +329,7 @@ export function playOneGame(opts: {
         stats.macros++;
         feedDiscardPile(engine, teacher);
         const ids = teacher.chooseDiscard(hand);
-        const res = mapper.apply(intentFromDiscard(ids), onStep);
+        const res = applyMacro(intentFromDiscard(ids));
         if (res.adjusted) stats.adjusted++;
         if (!res.ok) {
           noteSkip(res);
@@ -300,7 +342,7 @@ export function playOneGame(opts: {
         stats.macros++;
         feedDiscardPile(engine, teacher);
         const action = teacher.chooseAction(state, hand, teacherId);
-        const res = mapper.apply(intentFromAction(action), onStep);
+        const res = applyMacro(intentFromAction(action));
         if (res.adjusted) stats.adjusted++;
         if (!res.ok) {
           noteSkip(res);

@@ -48,6 +48,8 @@ export const weights = {
   W_JSN_RENT_DESPERATE: 4,   // JSN rent >= this vs a 2-set opponent
   W_JSN_RISK: 1.5,          // scaler on the estimated P(opponent holds a JSN) — 0 disables JSN-aware discounting (sweepé 4j : 1 => 1.5)
   W_FAIR_INFO: 0,            // 1 = exclut les banques adverses du card counting. Défaut 0 : la banque est publique depuis le retrait de la règle 6.1 (argent face visible), donc l'info est légitime et alignée sim/live
+  W_BANK_TARGET: 8,          // cible de buffer bancaire (M) : en dessous, banquer de l'argent est sur-valorisé (défense contre les loyers payés en propriétés)
+  W_BANK_BUFFER: 8,          // points par M de buffer manquant ajoutés au score de bancarisation d'une carte argent
 };
 
 // ─── Deck profile (static, for card counting) ───────────────────────────
@@ -423,9 +425,13 @@ export class HeuristicAI implements AIStrategy {
     }
 
     // ── Bank money ──
+    const bufferMissing = Math.max(0, weights.W_BANK_TARGET - bankTotal(me));
     for (const card of hand) {
       if (card.type === 'money') {
-        add(card.value * 1.5 + 5, { type: 'play-card', cardId: card.id, opts: { asMoney: true } });
+        // Buffer défensif : tant que la banque ne couvre pas un loyer type,
+        // banquer de l'argent vaut plus que sa valeur faciale — payer un loyer
+        // avec des propriétés cède des cartes à la table de l'adversaire.
+        add(card.value * 1.5 + 5 + bufferMissing * weights.W_BANK_BUFFER, { type: 'play-card', cardId: card.id, opts: { asMoney: true } });
       }
     }
 

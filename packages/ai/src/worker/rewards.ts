@@ -48,6 +48,9 @@
  *   same pending action cannot be rejected twice without another JSN card.
  * - unusedAction: a penalty, bounded by turn count.
  * - terminal bonuses: once per episode.
+ * - truncation (-1) and per-decision step cost (-0.001): anti stall-farm —
+ *   see truncation() below. Without them an episode truncated at the
+ *   iteration cap kept all shaping and dodged the -1 loss.
  *
  * Deviations from playOneGame (deliberate, spec section 5 wording):
  * - spec values are used (win +1 / lose -1 / set +0.15 / ...), not the old
@@ -80,6 +83,8 @@ export const REWARD = {
   jsnBlock: 0.10,
   dtrCombo: 0.08,
   terminalSetMargin: 0.1,
+  truncated: -1,     // episode cap hit with no winner (see truncation())
+  step: -0.001,      // per agent decision — long episodes bleed reward
 } as const;
 
 /** Pre-choose snapshot of the agent seat (copies — getState/getHand return
@@ -244,5 +249,22 @@ export class RewardTracker {
     }
     this.acc += t;
     return t;
+  }
+
+  /**
+   * Truncation penalty: the episode hit the iteration cap with no winner.
+   * REWARD-HACKING FIX (stall farm): finish() used to call terminal() only
+   * when a winner existed, so a truncated episode kept all accumulated
+   * shaping and dodged the -1 loss — the PPO policy learned to stretch games
+   * to the cap (observed: rew=+1.99 on a lost cap-length episode; eval
+   * episodes pinned at ~3000 iterations with wr=0.00; the v2 "best" checkpoint
+   * measured 4% vs HeuristicAI with 84% truncated games in eval-arena).
+   * Charging the loss-equivalent -1, plus the per-decision step cost
+   * (REWARD.step, applied by the episode runner), makes stalling strictly
+   * worse than losing quickly.
+   */
+  truncation(): number {
+    this.acc += REWARD.truncated;
+    return REWARD.truncated;
   }
 }

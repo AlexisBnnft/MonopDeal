@@ -37,7 +37,7 @@ import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { HoarderAI } from '../../../server/src/game/ai/HoarderAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import { InferNetwork } from '../infer/InferNetwork.js';
-import { RewardTracker } from './rewards.js';
+import { REWARD, RewardTracker } from './rewards.js';
 
 export type HeuristicKind = 'random' | 'easy' | 'medium' | 'aggressive' | 'hoarder';
 
@@ -209,6 +209,10 @@ export class Episode {
       this.engine.getHand(AGENT_ID),
       new Set(this.engine.getFullDiscardPile().map(c => c.id)),
     );
+    // Per-decision cost: healthy games are ~55 decisions (negligible cost),
+    // stalled games run to the cap and bleed reward (anti stall-farm, see
+    // RewardTracker.truncation).
+    this.tracker.add(REWARD.step);
 
     this.runUntilAgentDecision();
     return this.packet();
@@ -447,6 +451,7 @@ export class Episode {
     this.truncated = truncated;
     const state = this.engine.getState();
     if (state.winnerId) this.tracker.terminal(state);
+    else if (truncated) this.tracker.truncation();
   }
 
   // ─── Observation packet ─────────────────────────────────────────────────

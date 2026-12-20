@@ -319,7 +319,7 @@ def main() -> int:
             f"loss={record['loss']:.3f} (pi={record['policy_loss']:.3f} "
             f"v={record['value_loss']:.3f}) ent={record['entropy']:.2f} | "
             f"eval: wr={eval_stats['win_rate']:.2f} rew={eval_stats['mean_reward']:.3f} "
-            f"len={eval_stats['mean_length']:.1f} {wr_str} | "
+            f"len={eval_stats['mean_length']:.1f} trunc={eval_stats['truncation_rate']:.2f} {wr_str} | "
             f"stage={stage_name} best={state['best_wr']:.2f}"
             + (f" league={len(league.paths())}" if league else "")
         )

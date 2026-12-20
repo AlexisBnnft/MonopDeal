@@ -362,6 +362,7 @@ def evaluate_policy(
                     "reward": 0.0,
                     "length": 0,
                     "win": bool(info.get("winner")),
+                    "truncated": bool(info.get("truncated")),
                     "opponents": (options or {}).get("opponents"),
                 }
             )
@@ -385,6 +386,7 @@ def evaluate_policy(
                 "reward": total_reward,
                 "length": length,
                 "win": bool(info.get("winner")),
+                "truncated": bool(truncated),
                 "opponents": (options or {}).get("opponents"),
             }
         )
@@ -396,5 +398,6 @@ def evaluate_policy(
         "win_rate": wins / max(1, len(episodes)),
         "mean_reward": float(np.mean([e["reward"] for e in episodes])),
         "mean_length": float(np.mean([e["length"] for e in episodes])),
+        "truncation_rate": float(np.mean([e["truncated"] for e in episodes])),
         "details": episodes,
     }

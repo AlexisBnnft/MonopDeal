@@ -15,10 +15,12 @@
  * a gate: exit code is 0 after any successful run regardless of win rates
  * (exit 1 only on usage/weights-load errors).
  *
- * Usage: npx -y tsx packages/ai/src/eval-arena.ts [gamesPerOpponent] [weightsPath]
+ * Usage: npx -y tsx packages/ai/src/eval-arena.ts [gamesPerOpponent] [weightsPath] [--opponents A,B] [--settings 2,3,4]
  *   gamesPerOpponent  default 300
  *   weightsPath       default packages/ai/data/best-model.json (resolved
  *                     relative to this file, so any cwd works)
+ *   --opponents       comma-separated subset of opponent names (default all)
+ *   --settings        comma-separated player counts in {2,3,4} (default 2,3,4)
  */
 
 import { readFileSync } from 'node:fs';
@@ -136,13 +138,34 @@ function reportRow(label: string, s: MatchupStats): string {
     + `${avgTurns.toFixed(1).padStart(8)}${flag}`;
 }
 
+function argValue(args: string[], flag: string): string | undefined {
+  const i = args.indexOf(flag);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
+}
+
 function main(): void {
-  const gamesArg = process.argv[2];
+  const args = process.argv.slice(2);
+  const positional = args.filter((a) => !a.startsWith('--'));
+  const gamesArg = positional[0];
   const games = gamesArg === undefined ? DEFAULT_GAMES : Number.parseInt(gamesArg, 10);
   if (!Number.isFinite(games) || games <= 0) {
     fail(`gamesPerOpponent must be a positive integer, got '${gamesArg}'`);
   }
-  const weightsPath = process.argv[3] ?? DEFAULT_WEIGHTS_PATH;
+  const weightsPath = positional[1] ?? DEFAULT_WEIGHTS_PATH;
+
+  const oppFilter = argValue(args, '--opponents');
+  const opponents = oppFilter
+    ? OPPONENTS.filter((o) => oppFilter.split(',').map((s) => s.trim()).includes(o.name))
+    : OPPONENTS;
+  if (opponents.length === 0) fail(`--opponents matched nothing: '${oppFilter}'`);
+
+  const settingsFilter = argValue(args, '--settings');
+  const settings = settingsFilter
+    ? settingsFilter.split(',').map((s) => Number.parseInt(s.trim(), 10))
+    : [...SETTINGS];
+  for (const pc of settings) {
+    if (![2, 3, 4].includes(pc)) fail(`--settings must be player counts in {2,3,4}, got '${settingsFilter}'`);
+  }
 
   const { net, meta } = loadModel(weightsPath);
 
@@ -151,13 +174,15 @@ function main(): void {
   console.log(`  checkpoint: ${String(meta.checkpointId ?? '(unknown)')}  trained: ${String(meta.trainedAt ?? '(unknown)')}`);
   console.log(`  policy:     greedy argmax via DecisionDriver + InferNetwork (ln-resmlp-v1)`);
   console.log(`  games:      ${games} per opponent per setting; policy seat alternates position`);
+  console.log(`  opponents:  ${opponents.map((o) => o.name).join(', ')}`);
+  console.log(`  settings:   ${settings.join(', ')} player(s)`);
   console.log('');
 
   const started = Date.now();
   const allStats: MatchupStats[] = [];
   const header = `  ${'Opponent'.padEnd(14)} ${'Games'.padStart(5)} ${'Wins'.padStart(5)} ${'Win%'.padStart(6)}  ${'Wilson 95% CI'.padEnd(21)}${'AvgTurns'.padStart(8)}`;
 
-  for (const playerCount of SETTINGS) {
+  for (const playerCount of settings) {
     const desc = playerCount === 2
       ? '2-player (policy vs 1 heuristic)'
       : playerCount === 3
@@ -165,7 +190,7 @@ function main(): void {
         : '4-player (policy + 3 copies of the same heuristic)';
     console.log(`${desc}:`);
     console.log(header);
-    for (const opponent of OPPONENTS) {
+    for (const opponent of opponents) {
       process.stdout.write(`  ... running ${opponent.name} (${games} games)`);
       const stats = runMatchup(net, opponent, playerCount, games);
       process.stdout.write('\r');

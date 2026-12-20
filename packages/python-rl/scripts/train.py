@@ -121,6 +121,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--entropy-start", type=float, default=0.05, help="entropy bonus coeff at step 0")
     p.add_argument("--entropy-end", type=float, default=0.035, help="entropy bonus coeff at final step")
+    p.add_argument("--save-eval-checkpoints", action="store_true",
+                   help="export every eval checkpoint JSON under <ckpt_dir>/evals/ for later checkpoint shopping")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--worker-path", type=str, default=None, help="override worker binary (else MONOPDEAL_WORKER or packages/ai/dist/worker.mjs)")
     return p.parse_args()
@@ -339,27 +341,43 @@ def main() -> int:
                 state["wr_history"].clear()
                 print(f"[curriculum] promoted to stage '{STAGE_ORDER[state['stage_idx']]}'")
 
-        # Best-by-win-rate export (monopdeal-ppo-v2 JSON via export_weights.py).
-        if args.export_best and eval_stats["win_rate"] > state["best_wr"]:
-            state["best_wr"] = eval_stats["win_rate"]
+        # Best export, selected on the BAR matchup (vs HeuristicAI) when that
+        # opponent is seated in the eval panel, else on overall win rate.
+        # (Overall-wr selection exported checkpoints that were worse on the
+        # matchup that matters — e.g. burst 4 exported @49152 with
+        # vs-heuristic=0.38 over @40960 with vs-heuristic=0.48.)
+        bar_wr = wr_vs.get("heuristic")
+        metric = bar_wr if bar_wr is not None else eval_stats["win_rate"]
+        metric_name = "bar wr (vs heuristic)" if bar_wr is not None else "win rate"
+        if args.export_best and metric > state["best_wr"]:
+            state["best_wr"] = metric
             export_weights(
                 ppo.policy,
                 args.export_best,
                 checkpoint_id=f"ppo_step{ppo.num_steps}",
                 extra_meta={
                     "winRate": eval_stats["win_rate"],
+                    "barWinRate": bar_wr,
                     "stage": stage_name,
                     "numSteps": ppo.num_steps,
                 },
             )
             ppo.save(ckpt_dir / "best.pt")
-            print(f"[export] new best win rate {state['best_wr']:.2f} -> {args.export_best}")
+            print(f"[export] new best {metric_name} {state['best_wr']:.2f} -> {args.export_best}")
 
         # Self-play league: freeze the current policy, keep the best few.
         if league is not None:
             lg_path = league.dir / f"ckpt_step{ppo.num_steps}.json"
             export_weights(ppo.policy, lg_path, checkpoint_id=f"ppo_step{ppo.num_steps}")
             league.maybe_add(lg_path, eval_stats["win_rate"], ppo.num_steps)
+
+        # Optional: persist every eval checkpoint for later checkpoint shopping
+        # (bursts run without self-play have no league dir otherwise).
+        if args.save_eval_checkpoints:
+            ev_dir = ckpt_dir / "evals"
+            ev_dir.mkdir(parents=True, exist_ok=True)
+            export_weights(ppo.policy, ev_dir / f"ckpt_step{ppo.num_steps}.json",
+                           checkpoint_id=f"ppo_step{ppo.num_steps}")
 
         ppo.save(ckpt_dir / "latest.pt")
         state_path.write_text(

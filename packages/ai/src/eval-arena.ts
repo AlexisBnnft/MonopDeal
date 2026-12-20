@@ -116,7 +116,13 @@ function runMatchup(net: InferNetwork, opponent: typeof OPPONENTS[number], playe
     }
     // Seeded per game index: two policies run with the same --seed face
     // identical deck shuffles (paired comparison, lower variance).
-    const result = playEpisode(seats, seedBase === undefined ? {} : { seed: seedBase + g });
+    // maxIterations scales with player count: 3p/4p games legitimately need
+    // more driver iterations (more seats -> more engine mutations per turn);
+    // the flat 3000 cap truncated ~58% of multi-player games.
+    const result = playEpisode(seats, {
+      ...(seedBase === undefined ? {} : { seed: seedBase + g }),
+      maxIterations: Math.round((3000 * playerCount) / 2),
+    });
     stats.games++;
     if (result.winnerSeat === policySeat) stats.wins++;
     stats.turnsSum += result.turns;

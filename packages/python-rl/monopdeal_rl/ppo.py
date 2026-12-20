@@ -13,6 +13,7 @@ Hand-rolled rather than SB3 so the architecture matches section 4 exactly.
 from __future__ import annotations
 
 import dataclasses
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -105,20 +106,14 @@ class PPO:
             episode_stats.append({"reward": 0.0, "length": 0, "win": bool(info.get("winner"))})
         raise RuntimeError(f"env {env_idx}: worker returned done on reset 10x in a row")
 
-    @torch.no_grad()
-    def collect_rollout(self, reset_options_fn: ResetOptionsFn | None = None) -> tuple[dict, dict]:
-        """Collect rollout_steps_per_env steps from each env; compute GAE.
-
-        Returns (batch_of_tensors, rollout_stats).
-        """
-        cfg = self.config
-        T = cfg.rollout_steps_per_env
-        episode_stats: list[dict] = []
-
-        obs_all, mask_all, act_all, logp_all = [], [], [], []
-        adv_all, ret_all = [], []
-
-        for env_idx, env in enumerate(self.envs):
+    def _collect_one_env(self, env_idx: int, T: int, reset_options_fn: ResetOptionsFn | None) -> dict:
+        """Collect T steps from one env. Runs in a worker thread so the worker
+        subprocesses compute in parallel: python blocks on pipe reads during
+        env.step(), which releases the GIL. Returns per-env arrays + stats."""
+        with torch.no_grad():
+            cfg = self.config
+            env = self.envs[env_idx]
+            episode_stats: list[dict] = []
             if self._needs_reset[env_idx]:
                 self._reset_env(env_idx, reset_options_fn, episode_stats)
 
@@ -185,12 +180,39 @@ class PPO:
                 adv[t] = lastgaelam
             ret = adv + np.asarray(val_buf, dtype=np.float32)
 
-            obs_all.append(np.asarray(obs_buf, dtype=np.float32))
-            mask_all.append(np.asarray(mask_buf, dtype=bool))
-            act_all.append(np.asarray(act_buf, dtype=np.int64))
-            logp_all.append(np.asarray(logp_buf, dtype=np.float32))
-            adv_all.append(adv)
-            ret_all.append(ret)
+            return {
+                "obs": np.asarray(obs_buf, dtype=np.float32),
+                "masks": np.asarray(mask_buf, dtype=bool),
+                "actions": np.asarray(act_buf, dtype=np.int64),
+                "logps": np.asarray(logp_buf, dtype=np.float32),
+                "adv": adv,
+                "ret": ret,
+                "episode_stats": episode_stats,
+            }
+
+    @torch.no_grad()
+    def collect_rollout(self, reset_options_fn: ResetOptionsFn | None = None) -> tuple[dict, dict]:
+        """Collect rollout_steps_per_env steps from each env IN PARALLEL
+        (one thread per env; the worker subprocesses compute concurrently
+        while python blocks on pipe reads, which releases the GIL).
+
+        Returns (batch_of_tensors, rollout_stats).
+        """
+        T = self.config.rollout_steps_per_env
+        n_envs = len(self.envs)
+        if n_envs > 1:
+            with ThreadPoolExecutor(max_workers=n_envs) as pool:
+                results = list(pool.map(lambda i: self._collect_one_env(i, T, reset_options_fn), range(n_envs)))
+        else:
+            results = [self._collect_one_env(0, T, reset_options_fn)]
+
+        episode_stats = [e for r in results for e in r["episode_stats"]]
+        obs_all = [r["obs"] for r in results]
+        mask_all = [r["masks"] for r in results]
+        act_all = [r["actions"] for r in results]
+        logp_all = [r["logps"] for r in results]
+        adv_all = [r["adv"] for r in results]
+        ret_all = [r["ret"] for r in results]
 
         batch = {
             "obs": torch.from_numpy(np.concatenate(obs_all)).to(self.device),

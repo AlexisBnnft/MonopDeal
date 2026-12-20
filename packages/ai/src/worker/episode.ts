@@ -129,6 +129,11 @@ export class Episode {
   private readonly tracker: RewardTracker;
   private readonly seats = new Map<string, Seat>();
   private iterations = 0;
+  /** Iteration cap scaled by player count: 3p/4p games need more driver
+   *  iterations per turn (more seats -> more engine mutations per turn), and
+   *  the flat 3000 cap truncated ~58% of multi-player games, destroying the
+   *  win signal. 2p=3000, 3p=4500, 4p=6000. */
+  private readonly maxIterations: number;
   private done = false;
   private truncated = false;
   private lastContext = 'none';
@@ -141,6 +146,7 @@ export class Episode {
     if (!Array.isArray(config.opponents) || config.opponents.length !== config.playerCount - 1) {
       throw new Error(`opponents must list exactly playerCount - 1 (${config.playerCount - 1}) seats`);
     }
+    this.maxIterations = Math.round((MAX_ITERATIONS * config.playerCount) / 2);
 
     // Seeded RNG for the episode lifetime (deck shuffle + heuristic randomness).
     Math.random = mulberry32(typeof config.seed === 'number' ? config.seed : 0);
@@ -233,7 +239,7 @@ export class Episode {
     let stuck = 0;
     let lastSig = '';
 
-    while (this.iterations < MAX_ITERATIONS) {
+    while (this.iterations < this.maxIterations) {
       const state = this.engine.getState();
       if (state.phase === 'finished' || state.winnerId) {
         this.finish(false);

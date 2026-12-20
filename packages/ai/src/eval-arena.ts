@@ -46,7 +46,7 @@ const OPPONENTS: { name: string; make: () => AIStrategy }[] = [
   { name: 'HeuristicAI', make: () => new HeuristicAI() },
 ];
 
-const SETTINGS = [2, 4] as const;
+const SETTINGS = [2, 3, 4] as const;
 
 function fail(message: string): never {
   console.error(`eval-arena: error: ${message}`);
@@ -160,7 +160,9 @@ function main(): void {
   for (const playerCount of SETTINGS) {
     const desc = playerCount === 2
       ? '2-player (policy vs 1 heuristic)'
-      : '4-player (policy + 3 copies of the same heuristic)';
+      : playerCount === 3
+        ? '3-player (policy + 2 copies of the same heuristic)'
+        : '4-player (policy + 3 copies of the same heuristic)';
     console.log(`${desc}:`);
     console.log(header);
     for (const opponent of OPPONENTS) {

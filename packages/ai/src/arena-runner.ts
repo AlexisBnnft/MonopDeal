@@ -52,9 +52,27 @@ export interface EpisodeResult {
 export interface EpisodeOptions {
   /** Driver-iteration cap per episode (spec section 5: 3000). */
   maxIterations?: number;
+  /**
+   * When set, Math.random is replaced for the episode lifetime by a seeded
+   * PRNG (mulberry32) covering the deck shuffle and heuristic randomness, so
+   * two policies evaluated with the same seed sequence face identical
+   * shuffles (paired comparison). Restored on every exit path.
+   */
+  seed?: number;
 }
 
 const DEFAULT_MAX_ITERATIONS = 3000;
+
+/** mulberry32 — same PRNG as the training worker episode (episode.ts). */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /**
  * Feed the full public discard pile to strategies that support it
@@ -66,6 +84,17 @@ function feedDiscardPile(strategy: AIStrategy, engine: GameEngine): void {
 }
 
 export function playEpisode(seats: SeatSpec[], opts: EpisodeOptions = {}): EpisodeResult {
+  if (opts.seed === undefined) return playEpisodeInner(seats, opts);
+  const original = Math.random;
+  Math.random = mulberry32(opts.seed);
+  try {
+    return playEpisodeInner(seats, opts);
+  } finally {
+    Math.random = original;
+  }
+}
+
+function playEpisodeInner(seats: SeatSpec[], opts: EpisodeOptions = {}): EpisodeResult {
   const maxIterations = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
   const players = seats.map((s, i) => ({ id: `p${i}`, name: s.name }));
   const engine = new GameEngine(players);

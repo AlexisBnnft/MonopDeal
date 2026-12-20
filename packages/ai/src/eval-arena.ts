@@ -21,6 +21,8 @@
  *                     relative to this file, so any cwd works)
  *   --opponents       comma-separated subset of opponent names (default all)
  *   --settings        comma-separated player counts in {2,3,4} (default 2,3,4)
+ *   --seed N          seed the deck shuffle per game (seed + game index) for
+ *                     reproducible, paired comparisons between policies
  */
 
 import { readFileSync } from 'node:fs';
@@ -102,7 +104,7 @@ interface MatchupStats {
   errors: number;
 }
 
-function runMatchup(net: InferNetwork, opponent: typeof OPPONENTS[number], playerCount: number, games: number): MatchupStats {
+function runMatchup(net: InferNetwork, opponent: typeof OPPONENTS[number], playerCount: number, games: number, seedBase: number | undefined): MatchupStats {
   const stats: MatchupStats = { games: 0, wins: 0, turnsSum: 0, truncated: 0, errors: 0 };
   for (let g = 0; g < games; g++) {
     const policySeat = g % playerCount; // alternate seat to cancel order bias
@@ -112,7 +114,9 @@ function runMatchup(net: InferNetwork, opponent: typeof OPPONENTS[number], playe
         ? { kind: 'policy', name: 'Policy', net }
         : { kind: 'heuristic', name: opponent.name, make: opponent.make });
     }
-    const result = playEpisode(seats);
+    // Seeded per game index: two policies run with the same --seed face
+    // identical deck shuffles (paired comparison, lower variance).
+    const result = playEpisode(seats, seedBase === undefined ? {} : { seed: seedBase + g });
     stats.games++;
     if (result.winnerSeat === policySeat) stats.wins++;
     stats.turnsSum += result.turns;
@@ -167,6 +171,10 @@ function main(): void {
     if (![2, 3, 4].includes(pc)) fail(`--settings must be player counts in {2,3,4}, got '${settingsFilter}'`);
   }
 
+  const seedArg = argValue(args, '--seed');
+  const seedBase = seedArg === undefined ? undefined : Number.parseInt(seedArg, 10);
+  if (seedBase !== undefined && !Number.isFinite(seedBase)) fail(`--seed must be an integer, got '${seedArg}'`);
+
   const { net, meta } = loadModel(weightsPath);
 
   console.log('MonopDeal eval arena (docs/rl-architecture.md section 9)');
@@ -176,6 +184,7 @@ function main(): void {
   console.log(`  games:      ${games} per opponent per setting; policy seat alternates position`);
   console.log(`  opponents:  ${opponents.map((o) => o.name).join(', ')}`);
   console.log(`  settings:   ${settings.join(', ')} player(s)`);
+  console.log(`  seed:       ${seedBase === undefined ? '(unseeded)' : `${seedBase} (+game index), paired shuffles`}`);
   console.log('');
 
   const started = Date.now();
@@ -192,7 +201,7 @@ function main(): void {
     console.log(header);
     for (const opponent of opponents) {
       process.stdout.write(`  ... running ${opponent.name} (${games} games)`);
-      const stats = runMatchup(net, opponent, playerCount, games);
+      const stats = runMatchup(net, opponent, playerCount, games, seedBase);
       process.stdout.write('\r');
       console.log(reportRow(opponent.name, stats));
       allStats.push(stats);

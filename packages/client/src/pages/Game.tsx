@@ -9,7 +9,7 @@ import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
 import {
   displayName, REACTION_EMOJIS,
-  type AnyCard, type PropertyColor, type PendingAction,
+  type AnyCard, type PropertyColor, type PendingAction, type PropertySet,
 } from '@monopoly-deal/shared';
 import { PlayerArea, SetPips } from '../components/PlayerArea.tsx';
 import { DropZone } from '../components/DropZone.tsx';
@@ -47,6 +47,11 @@ interface DragInfo {
 
 /** Color panels first, then opponents, then zones, then hand slots (reordering). */
 const collisionDetection: CollisionDetection = (args) => {
+  // Dragging a property set by its handle: only other sets are valid targets.
+  if (String(args.active.id).startsWith('pset-')) {
+    const setContainers = args.droppableContainers.filter((c) => String(c.id).startsWith('pset-'));
+    return closestCenter({ ...args, droppableContainers: setContainers });
+  }
   const hits = pointerWithin(args);
   const source = (args.active.data.current as DragInfo | undefined)?.source;
   const handIds = new Set(
@@ -72,6 +77,7 @@ export function Game() {
   const {
     gameState, hand, handOrder, handSort, setHandSort, freshIds, clearFresh,
     notifications, currentRoom, floatingReactions, removeFloatingReaction, reorderHand,
+    setsOrder, reorderSets,
   } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<TargetingState | null>(null);
@@ -84,6 +90,7 @@ export function Game() {
     resolve: (color: PropertyColor) => void;
   } | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [discardSelection, setDiscardSelection] = useState<string[]>([]);
   const [confirmDebtCollector, setConfirmDebtCollector] = useState<{
     card: AnyCard;
@@ -157,6 +164,19 @@ export function Game() {
   const isMyTurn = currentPlayer?.id === myId;
   const me = gameState.players.find(p => p.id === myId);
   const mySets = me?.propertySets ?? [];
+  // Display order of my sets: the player's manual order first, then any new
+  // sets the server introduced (appended in server order).
+  const orderedSets: PropertySet[] = (() => {
+    const byId = new Map(mySets.map(s => [s.id, s]));
+    const seen = new Set<string>();
+    const ordered: PropertySet[] = [];
+    for (const id of setsOrder) {
+      const s = byId.get(id);
+      if (s && !seen.has(s.id)) { ordered.push(s); seen.add(s.id); }
+    }
+    for (const s of mySets) if (!seen.has(s.id)) ordered.push(s);
+    return ordered;
+  })();
   const opponents = gameState.players.filter(p => p.id !== myId);
   const selectedCard = hand.find(c => c.id === selectedCardId);
   const turnPhase = gameState.turnPhase;
@@ -458,6 +478,18 @@ export function Game() {
   function handleDragEnd(event: DragEndEvent) {
     setDragged(null);
     const { active, over } = event;
+    const activeId = String(active.id);
+    const overId = over ? String(over.id) : null;
+
+    // Reorder my property sets (display only, drag by the grip handle)
+    if (activeId.startsWith('pset-') && overId?.startsWith('pset-') && activeId !== overId) {
+      const ids = orderedSets.map(s => `pset-${s.id}`);
+      const from = ids.indexOf(activeId);
+      const to = ids.indexOf(overId);
+      if (from !== -1 && to !== -1) reorderSets(from, to);
+      return;
+    }
+
     const data = active.data.current as DragInfo | undefined;
     if (!over || !data?.card) return;
     const card = data.card;
@@ -700,9 +732,9 @@ export function Game() {
                   )}
                 </div>
                 <div className="my-psets">
-                  {mySets.map((set, i) => (
+                  {orderedSets.map((set) => (
                     <MyPropertySet
-                      key={`${set.color}-${i}`}
+                      key={set.id}
                       set={set}
                       targeting={targeting}
                       canRearrange={canRearrange}
@@ -880,6 +912,9 @@ export function Game() {
             </div>
 
             <div className="hand-bar-tools">
+              <button className="btn-icon" onClick={() => setShowLeaveConfirm(true)} title="Retour au menu">
+                Menu
+              </button>
               {isActionPhase && (
                 <button className="btn btn-secondary btn-end-turn" onClick={() => {
                   if (hand.length > 7 && gameState.actionsRemaining > 0) {
@@ -926,6 +961,33 @@ export function Game() {
                   socket.emit('game:end-turn');
                 }}>
                   Défausser quand même
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showLeaveConfirm && (
+          <div className="modal-overlay" onClick={() => setShowLeaveConfirm(false)}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+              <div className="modal-title">Quitter la partie ?</div>
+              <p className="modal-sub">
+                {currentRoom?.players.some(p => p.isBot)
+                  ? 'La partie contre l\'IA sera terminée et tu reviendras au menu.'
+                  : 'Tu seras marqué déconnecté et tu reviendras au menu.'}
+              </p>
+              <div className="modal-actions">
+                <button className="btn btn-secondary" onClick={() => setShowLeaveConfirm(false)}>
+                  Rester
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    setShowLeaveConfirm(false);
+                    socket.emit('room:leave');
+                  }}
+                >
+                  Quitter
                 </button>
               </div>
             </div>

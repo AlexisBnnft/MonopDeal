@@ -1,8 +1,10 @@
+import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { AnyCard, PropertyColor, PropertySet } from '@monopoly-deal/shared';
 import { PropertySetCard } from '../PropertySetCard.tsx';
 import type { TargetingState } from '../types.ts';
 
-/** One of my property sets, with targeting and wildcard interactions. */
+/** One of my property sets, with targeting and wildcard interactions.
+ *  The grip handle above the set drags it to reorder my sets (display only). */
 export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClickCard, onWildcardClick, mySets }: {
   set: PropertySet;
   targeting: TargetingState | null;
@@ -17,6 +19,16 @@ export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClic
   const isMyCardTarget = step?.type === 'select_my_card';
   const buildable = set.color !== 'railroad' && set.color !== 'utility';
   const hasProperties = set.cards.some(c => c.type === 'property' || c.type === 'property_wildcard');
+
+  const dndId = `pset-${set.id}`;
+  const { attributes, listeners, setNodeRef: setHandleRef, isDragging } = useDraggable({
+    id: dndId,
+    data: { source: 'set' },
+  });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
+    id: dndId,
+    data: { source: 'set' },
+  });
 
   const targetable =
     (isRentColorTarget && (
@@ -35,17 +47,26 @@ export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClic
     : undefined;
 
   return (
-    <div className="my-pset">
-      <PropertySetCard
-        set={set}
-        targetable={targetable}
-        dimmed={!!targeting && !targetable && (isRentColorTarget || isMyCardTarget)}
-        onClickSet={onClickSet}
-        onClickCard={onClickCard}
-        selectableCardIds={selectableCardIds}
-        wildcardsInteractive={canRearrange && !targeting}
-        onWildcardClick={onWildcardClick}
+    <div className={`my-pset ${isDragging ? 'my-pset-dragging' : ''}`}>
+      <div
+        ref={setHandleRef}
+        className="my-pset-handle"
+        title="Glisse pour réordonner mes sets"
+        {...attributes}
+        {...listeners}
       />
+      <div ref={setDropRef} className={`my-pset-body ${isOver ? 'my-pset-over' : ''}`}>
+        <PropertySetCard
+          set={set}
+          targetable={targetable}
+          dimmed={!!targeting && !targetable && (isRentColorTarget || isMyCardTarget)}
+          onClickSet={onClickSet}
+          onClickCard={onClickCard}
+          selectableCardIds={selectableCardIds}
+          wildcardsInteractive={canRearrange && !targeting}
+          onWildcardClick={onWildcardClick}
+        />
+      </div>
     </div>
   );
 }

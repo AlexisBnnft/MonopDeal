@@ -772,6 +772,22 @@ input:focus { border-color: var(--mono-red); }
 .zone-empty { color: var(--dim); font-style: italic; font-size: 0.9rem; padding: 18px 4px; }
 .my-psets { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
 .my-pset { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.my-pset-dragging { opacity: 0.4; }
+.my-pset-body { border-radius: 8px; transition: box-shadow 0.15s; }
+.my-pset-over { box-shadow: 0 0 0 2px var(--gold); }
+/* Grip handle above each of my sets: drag to reorder them (display only). */
+.my-pset-handle {
+  width: 44px;
+  height: 10px;
+  cursor: grab;
+  opacity: 0.35;
+  background-image: radial-gradient(circle, var(--dim) 1.2px, transparent 1.4px);
+  background-size: 7px 5px;
+  background-position: center;
+  touch-action: none;
+}
+.my-pset-handle:hover { opacity: 0.9; }
+.my-pset-handle:active { cursor: grabbing; }
 
 .set-pips { display: inline-flex; gap: 4px; }
 .set-pip {
@@ -969,6 +985,19 @@ input:focus { border-color: var(--mono-red); }
 .pset-card-wild:hover { transform: translateY(-0.6em); z-index: 3; }
 .table-wild { position: relative; touch-action: none; }
 .table-wild.dragging { opacity: 0.3; }
+/* Pastille de couleur : la couleur que le joker compte actuellement. */
+.table-wild-dot {
+  position: absolute;
+  bottom: 2px;
+  left: -6px;
+  z-index: 4;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
 .table-wild-badge {
   position: absolute;
   top: 2px;

@@ -34,6 +34,11 @@ interface Store {
   reorderHand: (fromIndex: number, toIndex: number) => void;
   setHandSort: (by: HandSort) => void;
 
+  /** Display order of my property sets (set ids). Server order is ignored. */
+  setsOrder: string[];
+  /** Move a set in the display order (drag & drop on the board). */
+  reorderSets: (fromIndex: number, toIndex: number) => void;
+
   notifications: { id: number; text: string }[];
   addNotification: (msg: string) => void;
 
@@ -81,14 +86,20 @@ export const useStore = create<Store>((set) => ({
   rooms: [],
   setRooms: (rooms) => set({ rooms }),
   currentRoom: null,
-  setCurrentRoom: (room) => {
+  setCurrentRoom: (room) => set((s) => {
     if (room) {
       localStorage.setItem('monopoly-room', room.id);
     } else {
       localStorage.removeItem('monopoly-room');
     }
-    set({ currentRoom: room, chatMessages: [] });
-  },
+    // L'ordre des sets est propre à une partie : on le réinitialise au changement de room.
+    const roomChanged = (room?.id ?? null) !== (s.currentRoom?.id ?? null);
+    return {
+      currentRoom: room,
+      chatMessages: [],
+      ...(roomChanged ? { setsOrder: [] } : {}),
+    };
+  }),
 
   gameState: null,
   setGameState: (state) => set({ gameState: state }),
@@ -121,6 +132,15 @@ export const useStore = create<Store>((set) => ({
     localStorage.setItem('monopoly-hand-sort', by);
     if (by === 'manual') return { handSort: by };
     return { handSort: by, handOrder: sortCards(s.hand, by).map(c => c.id) };
+  }),
+
+  setsOrder: [],
+  reorderSets: (fromIndex, toIndex) => set((s) => {
+    const order = [...s.setsOrder];
+    const [id] = order.splice(fromIndex, 1);
+    if (id === undefined) return {};
+    order.splice(toIndex, 0, id);
+    return { setsOrder: order };
   }),
 
   notifications: [],

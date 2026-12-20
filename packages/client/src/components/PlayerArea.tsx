@@ -110,10 +110,10 @@ export function PlayerArea({
         <div className="seat-summary">
           <span className="seat-summary-stat">{player.handCount} en main</span>
           <span className="seat-summary-stat">{bankTotal}M ({bankCount} carte{bankCount > 1 ? 's' : ''})</span>
-          {player.propertySets.map((s, i) => {
+          {player.propertySets.map((s) => {
             const propCount = s.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
             return (
-              <span key={`${s.color}-${i}`} className="seat-summary-pill" style={{ background: COLOR_HEX[s.color] }}>
+              <span key={s.id} className="seat-summary-pill" style={{ background: COLOR_HEX[s.color] }}>
                 {propCount}/{SET_SIZE[s.color]}
               </span>
             );
@@ -138,9 +138,9 @@ export function PlayerArea({
           </div>
           <div className="seat-props">
             <AnimatePresence>
-              {player.propertySets.map((set, i) => (
+              {player.propertySets.map((set) => (
                 <PropertySetCard
-                  key={`${set.color}-${i}`}
+                  key={set.id}
                   set={set}
                   compact
                   targetable={

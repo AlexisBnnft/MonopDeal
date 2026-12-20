@@ -53,24 +53,58 @@ export function rentOptions(card: AnyCard, sets: PropertySet[], multiplier = 1):
     .sort((a, b) => Number(a.disabled) - Number(b.disabled));
 }
 
-/** Colors a property wildcard can go to; colors already owned come first. */
+/** Loyer d'un set après l'arrivée d'une propriété supplémentaire. */
+function rentAfterAdd(color: PropertyColor, set: PropertySet): number {
+  const n = propCount(set) + 1;
+  let rent = RENT_VALUES[color][Math.min(n, RENT_VALUES[color].length) - 1];
+  if (set.hasHouse) rent += 3;
+  if (set.hasHotel) rent += 4;
+  return rent;
+}
+
+/**
+ * Colors a property wildcard can go to. Each option is grounded in the player's
+ * current sets: progress of the target set, whether the wildcard completes it,
+ * the resulting rent, or a warning when the color only has a complete set
+ * (the wildcard would start a new duplicate set). Owned incomplete sets come
+ * first, then complete-only colors, then brand-new colors.
+ */
 export function wildcardOptions(card: AnyCard, sets: PropertySet[], excludeColor?: PropertyColor): ColorOption[] {
   return cardColors(card)
     .filter(c => c !== excludeColor)
     .map(color => {
-      const set = sets.find(s => s.color === color && !s.isComplete);
-      const n = set ? propCount(set) : 0;
-      const completes = n + 1 >= SET_SIZE[color];
+      const needed = SET_SIZE[color];
+      const sameColor = sets.filter(s => s.color === color);
+      const open = sameColor.find(s => !s.isComplete);
+      const n = open ? propCount(open) : 0;
+      const completes = !!open && n + 1 >= needed;
+
+      let detail: string;
+      let rank: number;
+      if (open) {
+        detail = completes
+          ? `${n}/${needed} → ${n + 1}/${needed} — complète le set !`
+          : `${n}/${needed} → ${n + 1}/${needed} — loyer ${rentAfterAdd(color, open)}M`;
+        rank = completes ? 0 : 1;
+      } else if (sameColor.length > 0) {
+        detail = `Set complet déjà posé — crée un nouveau set (1/${needed})`;
+        rank = 2;
+      } else {
+        detail = `Nouveau set — 1/${needed} (loyer ${RENT_VALUES[color][0]}M)`;
+        rank = 3;
+      }
+
       return {
         color,
         label: COLOR_NAMES[color],
-        detail: completes ? 'Complète le set !' : `${n + 1}/${SET_SIZE[color]}`,
+        detail,
         disabled: false,
-        owned: n > 0,
+        rank,
+        owned: n,
       };
     })
-    .sort((a, b) => Number(b.owned) - Number(a.owned))
-    .map(({ owned: _owned, ...o }) => o);
+    .sort((a, b) => a.rank - b.rank || b.owned - a.owned)
+    .map(({ rank: _rank, owned: _owned, ...o }) => o);
 }
 
 /** Complete sets that can receive a house or a hotel. */

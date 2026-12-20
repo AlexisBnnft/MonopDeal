@@ -77,7 +77,19 @@ export function PropertySetCard({
             const className = `pset-card ${isSelectable ? 'pset-card-selectable' : ''} ${interactiveWild ? 'pset-card-wild' : ''}`;
             const content = interactiveWild
               ? <DraggableWildcard card={c} setColor={set.color} size={size} />
-              : <Card card={c} size={size} />;
+              : isWild
+                ? (
+                  <span className="table-wild">
+                    <Card card={c} size={size} />
+                    <span
+                      className="table-wild-dot"
+                      style={{ background: COLOR_HEX[set.color] }}
+                      title={`Compte comme : ${COLOR_NAMES[set.color]}`}
+                      aria-hidden
+                    />
+                  </span>
+                )
+                : <Card card={c} size={size} />;
             if (!isWild) {
               return (
                 <motion.div
@@ -161,11 +173,19 @@ function DraggableWildcard({ card, setColor, size }: { card: AnyCard; setColor: 
     <div
       ref={setNodeRef}
       className={`table-wild ${isDragging ? 'dragging' : ''}`}
-      title={isDuo ? 'Clique pour retourner le joker, ou glisse-le vers un autre set' : 'Clique ou glisse pour changer la couleur du joker'}
+      title={isDuo
+        ? `Joker comptant comme ${COLOR_NAMES[setColor]} — clique pour le retourner, ou glisse-le vers un autre set`
+        : `Joker multicolore comptant comme ${COLOR_NAMES[setColor]} — clique ou glisse pour changer sa couleur`}
       {...attributes}
       {...listeners}
     >
       <Card card={card} size={size} title="" />
+      <span
+        className="table-wild-dot"
+        style={{ background: COLOR_HEX[setColor] }}
+        title={`Compte comme : ${COLOR_NAMES[setColor]}`}
+        aria-hidden
+      />
       <span className="table-wild-badge" aria-hidden>{isDuo ? '\u21BB' : '\u21C4'}</span>
     </div>
   );

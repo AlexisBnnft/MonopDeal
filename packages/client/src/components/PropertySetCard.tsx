@@ -65,27 +65,54 @@ export function PropertySetCard({
             const isSelectable = selectableCardIds?.has(c.id);
             const isWild = c.type === 'property_wildcard';
             const interactiveWild = isWild && wildcardsInteractive && !isSelectable;
+            const handleClick = (e: React.MouseEvent) => {
+              if (isSelectable && onClickCard) {
+                e.stopPropagation();
+                onClickCard(c.id);
+              } else if (interactiveWild && onWildcardClick) {
+                e.stopPropagation();
+                onWildcardClick(c, set.color);
+              }
+            };
+            const className = `pset-card ${isSelectable ? 'pset-card-selectable' : ''} ${interactiveWild ? 'pset-card-wild' : ''}`;
+            const content = interactiveWild
+              ? <DraggableWildcard card={c} setColor={set.color} size={size} />
+              : <Card card={c} size={size} />;
+            if (!isWild) {
+              return (
+                <motion.div
+                  key={c.id}
+                  initial={{ y: -8, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  className={className}
+                  onClick={handleClick}
+                >
+                  {content}
+                </motion.div>
+              );
+            }
+            // Wildcards: shared-layout flight between sets + animated 180° flip,
+            // so rearranging reads like turning a physical card over. Scoped to
+            // wildcards only — other cards never fly across the screen.
+            const flip = c.colors !== 'all' && set.color === c.colors[1];
             return (
               <motion.div
                 key={c.id}
-                initial={{ y: -8, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
+                layoutId={`wc-${c.id}`}
+                initial={false}
                 exit={{ opacity: 0, transition: { duration: 0.12 } }}
-                transition={{ duration: 0.15, ease: 'easeOut' }}
-                className={`pset-card ${isSelectable ? 'pset-card-selectable' : ''} ${interactiveWild ? 'pset-card-wild' : ''}`}
-                onClick={(e) => {
-                  if (isSelectable && onClickCard) {
-                    e.stopPropagation();
-                    onClickCard(c.id);
-                  } else if (interactiveWild && onWildcardClick) {
-                    e.stopPropagation();
-                    onWildcardClick(c, set.color);
-                  }
-                }}
+                className={className}
+                onClick={handleClick}
               >
-                {interactiveWild
-                  ? <DraggableWildcard card={c} setColor={set.color} size={size} />
-                  : <Card card={c} size={size} activeColor={set.color} />}
+                <motion.div
+                  initial={{ rotate: 0, opacity: 0 }}
+                  animate={{ rotate: flip ? 180 : 0, opacity: 1 }}
+                  transition={{ duration: 0.35, ease: 'easeInOut' }}
+                >
+                  {content}
+                </motion.div>
               </motion.div>
             );
           })}
@@ -138,7 +165,7 @@ function DraggableWildcard({ card, setColor, size }: { card: AnyCard; setColor: 
       {...attributes}
       {...listeners}
     >
-      <Card card={card} size={size} activeColor={setColor} title="" />
+      <Card card={card} size={size} title="" />
       <span className="table-wild-badge" aria-hidden>{isDuo ? '\u21BB' : '\u21C4'}</span>
     </div>
   );

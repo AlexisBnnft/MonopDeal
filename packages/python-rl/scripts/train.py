@@ -78,7 +78,7 @@ STAGES: dict[str, dict] = {
         "promote_wr": 0.38,
     },
     "final": {
-        "mix": {"easy": 5, "medium": 45, "aggressive": 35, "hoarder": 15},
+        "mix": {"heuristic": 30, "medium": 30, "aggressive": 25, "hoarder": 15},
         "promote_on": None,
         "promote_wr": 1.0,
     },

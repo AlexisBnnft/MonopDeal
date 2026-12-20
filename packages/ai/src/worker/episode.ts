@@ -35,11 +35,12 @@ import { EasyAI } from '../../../server/src/game/ai/EasyAI.js';
 import { MediumAI } from '../../../server/src/game/ai/MediumAI.js';
 import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { HoarderAI } from '../../../server/src/game/ai/HoarderAI.js';
+import { HeuristicAI } from '../../../server/src/game/ai/HeuristicAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import { InferNetwork } from '../infer/InferNetwork.js';
 import { REWARD, RewardTracker } from './rewards.js';
 
-export type HeuristicKind = 'random' | 'easy' | 'medium' | 'aggressive' | 'hoarder';
+export type HeuristicKind = 'random' | 'easy' | 'medium' | 'aggressive' | 'hoarder' | 'heuristic';
 
 export type OpponentConfig =
   | { kind: HeuristicKind }
@@ -107,6 +108,7 @@ function makeHeuristic(kind: HeuristicKind): AIStrategy {
     case 'medium': return new MediumAI();
     case 'aggressive': return new AggressiveAI();
     case 'hoarder': return new HoarderAI();
+    case 'heuristic': return new HeuristicAI();
   }
 }
 

@@ -141,7 +141,7 @@ class WorkerEnv(gym.Env):
             if kind == "policy":
                 if not spec.get("weightsPath"):
                     raise ValueError(f"policy opponent missing weightsPath: {spec}")
-            elif kind not in ("random", "easy", "medium", "aggressive", "hoarder"):
+            elif kind not in ("random", "easy", "medium", "aggressive", "hoarder", "heuristic"):
                 raise ValueError(f"unknown opponent kind {kind!r} in {spec}")
 
     def _ensure_started(self) -> None:

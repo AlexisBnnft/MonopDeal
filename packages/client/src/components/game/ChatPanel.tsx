@@ -22,7 +22,7 @@ export function ChatPanel({ myId, onClose }: { myId?: string; onClose: () => voi
     <div className="chat-panel">
       <div className="chat-header">
         <span>Chat</span>
-        <button className="chat-close" onClick={onClose}>&times;</button>
+        <button className="chat-close" onClick={onClose} aria-label="Fermer le chat">&times;</button>
       </div>
       <div className="chat-messages">
         {chatMessages.map(msg => (

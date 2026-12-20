@@ -1,14 +1,17 @@
-import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDroppable } from '@dnd-kit/core';
 import type { AnyCard, PropertyColor, PropertySet } from '@monopoly-deal/shared';
 import { PropertySetCard } from '../PropertySetCard.tsx';
 import type { TargetingState } from '../types.ts';
 
 /** One of my property sets, with targeting and wildcard interactions.
- *  The grip handle above the set drags it to reorder my sets (display only). */
-export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClickCard, onWildcardClick, mySets }: {
+ *  While a wildcard is dragged from the table, valid target sets highlight
+ *  and accept the drop directly (no color overlay). */
+export function MyPropertySet({ set, targeting, canRearrange, wildcardDrag, onClickSet, onClickCard, onWildcardClick, mySets }: {
   set: PropertySet;
   targeting: TargetingState | null;
   canRearrange: boolean;
+  /** The wildcard currently dragged from the table, if any. */
+  wildcardDrag?: { card: AnyCard; fromColor?: PropertyColor } | null;
   onClickSet: (color: PropertyColor) => void;
   onClickCard: (cardId: string) => void;
   onWildcardClick: (card: AnyCard, setColor: PropertyColor) => void;
@@ -21,14 +24,19 @@ export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClic
   const hasProperties = set.cards.some(c => c.type === 'property' || c.type === 'property_wildcard');
 
   const dndId = `pset-${set.id}`;
-  const { attributes, listeners, setNodeRef: setHandleRef, isDragging } = useDraggable({
-    id: dndId,
-    data: { source: 'set' },
-  });
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: dndId,
-    data: { source: 'set' },
+    data: { source: 'set', color: set.color, setId: set.id },
   });
+
+  /** True while a table wildcard drag can drop on this set (pulsing highlight). */
+  const isWildcardTarget = (() => {
+    if (!wildcardDrag || !canRearrange) return false;
+    if (set.color === wildcardDrag.fromColor) return false;
+    const card = wildcardDrag.card;
+    if (card.type !== 'property_wildcard') return false;
+    return card.colors === 'all' || card.colors.includes(set.color);
+  })();
 
   const targetable =
     (isRentColorTarget && (
@@ -47,15 +55,11 @@ export function MyPropertySet({ set, targeting, canRearrange, onClickSet, onClic
     : undefined;
 
   return (
-    <div className={`my-pset ${isDragging ? 'my-pset-dragging' : ''}`}>
+    <div className="my-pset">
       <div
-        ref={setHandleRef}
-        className="my-pset-handle"
-        title="Glisse pour réordonner mes sets"
-        {...attributes}
-        {...listeners}
-      />
-      <div ref={setDropRef} className={`my-pset-body ${isOver ? 'my-pset-over' : ''}`}>
+        ref={setDropRef}
+        className={`my-pset-body ${isOver ? (isWildcardTarget ? 'my-pset-wild-over' : 'my-pset-over') : ''} ${isWildcardTarget && !isOver ? 'my-pset-wild-target' : ''}`}
+      >
         <PropertySetCard
           set={set}
           targetable={targetable}

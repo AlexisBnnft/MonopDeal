@@ -142,7 +142,7 @@ export interface Player {
   id: string;
   name: string;
   handCount: number;
-  /** Contenu de la banque : plein pour le joueur concerné, vide pour les autres (confidentialité, règle 6.1). Utiliser bankTotal/bankCount pour l'affichage adverse. */
+  /** Contenu de la banque : visible pour tous (l'argent est posé face visible dans le vrai jeu). Seule la main est cachée. */
   bank: AnyCard[];
   bankTotal: number;
   bankCount: number;
@@ -197,7 +197,7 @@ export interface GameState {
 
 // ─── AI ──────────────────────────────────────────────────────────────────────
 
-export type AIDifficulty = 'easy' | 'medium' | 'hard';
+export type AIDifficulty = 'easy' | 'medium' | 'hard' | 'heuristic';
 
 export const BOT_NAMES = ['Alice', 'Bob', 'Charlie', 'Diana'] as const;
 

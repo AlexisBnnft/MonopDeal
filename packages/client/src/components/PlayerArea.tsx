@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion';
 import { COLOR_HEX, SET_SIZE, type Player, type PropertyColor, type PendingAction } from '@monopoly-deal/shared';
 import { PropertySetCard } from './PropertySetCard.tsx';
 import { BankPile } from './BankPile.tsx';
+import { BankChips } from './BankChips.tsx';
 import { CardBack } from './cards/Card.tsx';
 import type { TargetingState } from './types.ts';
 
@@ -100,6 +101,8 @@ export function PlayerArea({
             className="seat-collapse-btn"
             onClick={(e) => { e.stopPropagation(); setCollapsed(v => !v); }}
             title={collapsed ? 'Développer' : 'Réduire'}
+            aria-label={collapsed ? 'Développer les détails du joueur' : 'Réduire les détails du joueur'}
+            aria-expanded={!collapsed}
           >
             {collapsed ? '+' : '−'}
           </button>
@@ -126,13 +129,13 @@ export function PlayerArea({
             {isMe ? (
               <BankPile cards={player.bank} size="xs" emptyLabel="Vide" />
             ) : (
-              // Opponents: hidden bank, show only the total and card count.
-              <div className="bank-pile bank-pile-xs bank-pile-masked" title="Contenu de la banque masqué">
+              // Opponents: compact value chips instead of full cards.
+              <div className="bank-pile bank-pile-xs">
                 <div className="bank-pile-head">
                   <span className="bank-pile-label">Banque</span>
                   <span className="bank-pile-total">{bankTotal}M</span>
-                  <span className="bank-pile-count">({bankCount} carte{bankCount > 1 ? 's' : ''})</span>
                 </div>
+                <BankChips cards={player.bank} />
               </div>
             )}
           </div>

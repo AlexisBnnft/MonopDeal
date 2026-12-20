@@ -1186,21 +1186,20 @@ export class GameEngine {
   }
 
   /**
-   * État vu par `viewerId` (règle 6.1 : confidentialité de la banque).
-   * - Pour le viewer : bank pleine + bankTotal/bankCount.
-   * - Pour les autres : bank vide mais bankTotal/bankCount remplis.
+   * État vu par `viewerId`.
+   * - Bank visible pour tous (l'argent est posé face visible dans le vrai jeu).
+   * - Seule la main (hand) reste cachée : on n'envoie que handCount.
    * - orphelins et propertySets visibles pour tous.
    * - Sans `viewerId` (usage local : simulateur / entraînement RL) : vue complète.
    */
   getState(viewerId?: string): GameState {
     const players: Player[] = this.playerOrder.map(id => {
       const bank = this.banks.get(id)!;
-      const isViewer = viewerId === undefined || id === viewerId;
       return {
         id,
         name: this.playerNames.get(id)!,
         handCount: this.hands.get(id)!.length,
-        bank: isViewer ? bank : [],
+        bank,
         bankTotal: bank.reduce((sum, c) => sum + c.value, 0),
         bankCount: bank.length,
         orphans: this.orphans.get(id)!,

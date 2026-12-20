@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { COLOR_NAMES, type AnyCard, type PendingAction, type Player } from '@monopoly-deal/shared';
 import { socket } from '../../socket/index.ts';
 import { useStore } from '../../store/useStore.ts';
@@ -90,6 +90,17 @@ export function PendingActionBar({ action, me, sourceName }: { action: PendingAc
 
   const payDisabled = needsPayment && selectedTotal < amount && !allSelected && payable.length > 0;
 
+  // ─── Automation: auto-select all when the player can't afford ───────
+  // When total payable < amount owed, there's no choice — select everything
+  // so the player just confirms. Reduces friction on an already bad situation.
+  useEffect(() => {
+    if (!needsPayment) return;
+    if (!cannotAfford) return;
+    if (payable.length === 0) return;
+    if (allSelected) return;
+    setSelectedPayment(payable.map(p => p.card.id));
+  }, [cannotAfford, needsPayment, payable.length, allSelected]);
+
   const toggle = (id: string) => setSelectedPayment(prev =>
     prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
 
@@ -108,13 +119,24 @@ export function PendingActionBar({ action, me, sourceName }: { action: PendingAc
 
   return (
     <div className="dock-panel pending-bar">
-      <div className="dock-title">{actionLabels[action.type]}</div>
+      <div className="pending-header">
+        <div className="dock-title">{actionLabels[action.type]}</div>
+        {needsPayment && (
+          <div className="payment-total">
+            <span className={selectedTotal >= amount ? 'payment-ok' : ''}>{selectedTotal}M</span>
+            <span className="payment-total-sep"> / </span>
+            <span>{amount}M</span>
+            {selectedTotal > amount && <span className="overpay"> (pas de monnaie !)</span>}
+            {cannotAfford && allSelected && <span className="underpay"> (tu donnes tout)</span>}
+          </div>
+        )}
+      </div>
 
       {needsPayment && (
-        <div className="payment-select">
+        <>
           {cannotAfford && (
             <div className="payment-hint">
-              Tu n'as pas assez ({totalPayable}M sur {amount}M) : tu dois tout donner.
+              Pas assez ({totalPayable}M sur {amount}M) — tout est sélectionné.
             </div>
           )}
           <div className="payment-cards">
@@ -125,28 +147,18 @@ export function PendingActionBar({ action, me, sourceName }: { action: PendingAc
                   checked={selectedPayment.includes(card.id)}
                   onChange={() => toggle(card.id)}
                 />
-                <Card card={card} size="sm" />
+                <Card card={card} size="xs" />
                 <span className="payment-card-source">{source}</span>
               </label>
             ))}
             {payable.length === 0 && <span className="empty-text">Tu n'as rien pour payer</span>}
           </div>
-          <div className="payment-total">
-            <span className={selectedTotal >= amount ? 'payment-ok' : ''}>{selectedTotal}M</span> / {amount}M
-            {selectedTotal > amount && <span className="overpay"> (pas de rendu de monnaie !)</span>}
-            {cannotAfford && allSelected && <span className="underpay"> (tu donnes tout)</span>}
-          </div>
-        </div>
+        </>
       )}
 
       <div className="dock-actions">
-        {needsPayment && payable.length > 0 && !allSelected && (
-          <button className="btn btn-secondary" onClick={() => setSelectedPayment(payable.map(p => p.card.id))}>
-            Tout donner ({totalPayable}M)
-          </button>
-        )}
-        {needsPayment && payable.length > 0 && !cannotAfford && !allSelected && (
-          <button className="btn btn-secondary" onClick={payExact}>
+        {needsPayment && payable.length > 0 && !allSelected && !cannotAfford && (
+          <button className="btn btn-secondary btn-small" onClick={payExact}>
             Payer exact
           </button>
         )}

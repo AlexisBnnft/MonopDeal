@@ -3,6 +3,7 @@ import { BotClient } from './BotClient.js';
 import { EasyAI } from './EasyAI.js';
 import { MediumAI } from './MediumAI.js';
 import { HardAI } from './HardAI.js';
+import { HeuristicAI } from './HeuristicAI.js';
 import type { AIStrategy } from './types.js';
 
 function createStrategy(difficulty: AIDifficulty): AIStrategy {
@@ -10,6 +11,7 @@ function createStrategy(difficulty: AIDifficulty): AIStrategy {
     case 'easy': return new EasyAI();
     case 'medium': return new MediumAI();
     case 'hard': return new HardAI();
+    case 'heuristic': return new HeuristicAI();
   }
 }
 

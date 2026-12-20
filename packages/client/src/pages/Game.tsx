@@ -30,6 +30,13 @@ import { audioManager } from '../audio/AudioManager.ts';
 import { SOUND_NAMES } from '../audio/soundMap.ts';
 import { AudioControls } from '../components/AudioControls.tsx';
 
+/** Haptic feedback — no-op on unsupported devices. */
+function haptic(pattern: number | number[] = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    navigator.vibrate(pattern);
+  }
+}
+
 const FLASH_LABELS: Record<PendingAction['type'], string> = {
   rent: 'Loyer !',
   its_my_birthday: 'Anniversaire !',
@@ -47,10 +54,21 @@ interface DragInfo {
 
 /** Color panels first, then opponents, then zones, then hand slots (reordering). */
 const collisionDetection: CollisionDetection = (args) => {
-  // Dragging a property set by its handle: only other sets are valid targets.
-  if (String(args.active.id).startsWith('pset-')) {
-    const setContainers = args.droppableContainers.filter((c) => String(c.id).startsWith('pset-'));
-    return closestCenter({ ...args, droppableContainers: setContainers });
+  // Dragging a wildcard already on the table: only my other sets are valid
+  // targets (same color excluded, duo wildcards limited to their two colors),
+  // and only while the pointer is actually over a set — no drop-anywhere.
+  const dragData = args.active.data.current as DragInfo | undefined;
+  if (String(args.active.id).startsWith('table-') && dragData?.source === 'table') {
+    const wildColors = dragData.card.type === 'property_wildcard' && dragData.card.colors !== 'all'
+      ? dragData.card.colors
+      : null;
+    const setContainers = args.droppableContainers.filter((c) => {
+      if (!String(c.id).startsWith('pset-')) return false;
+      const color = (c.data.current as { color?: PropertyColor } | undefined)?.color;
+      if (!color || color === dragData.fromColor) return false;
+      return !wildColors || wildColors.includes(color);
+    });
+    return pointerWithin({ ...args, droppableContainers: setContainers });
   }
   const hits = pointerWithin(args);
   const source = (args.active.data.current as DragInfo | undefined)?.source;
@@ -77,7 +95,7 @@ export function Game() {
   const {
     gameState, hand, handOrder, handSort, setHandSort, freshIds, clearFresh,
     notifications, currentRoom, floatingReactions, removeFloatingReaction, reorderHand,
-    setsOrder, reorderSets,
+    setsOrder,
   } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [targeting, setTargeting] = useState<TargetingState | null>(null);
@@ -90,19 +108,25 @@ export function Game() {
     resolve: (color: PropertyColor) => void;
   } | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [confirmDiscardDrag, setConfirmDiscardDrag] = useState<AnyCard | null>(null);
+  /** Small-screen detection, used to shrink the drag ghost on mobile. */
+  const [isMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [discardSelection, setDiscardSelection] = useState<string[]>([]);
-  const [confirmDebtCollector, setConfirmDebtCollector] = useState<{
-    card: AnyCard;
-    targetPlayerId: string;
-    targetName: string;
-  } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [handVisible, setHandVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
   const [actionFlash, setActionFlash] = useState<string | null>(null);
+  /** Toast for automatic actions (auto-draw, auto-end-turn, auto-payment…). */
+  const [autoToast, setAutoToast] = useState<string | null>(null);
   const prevPendingRef = useRef<PendingAction | null>(null);
+
+  /** Show a brief toast for an automatic action so the player understands what happened. */
+  function showAutoToast(message: string, duration = 2000) {
+    setAutoToast(message);
+    setTimeout(() => setAutoToast(null), duration);
+  }
 
   // Auto-remove floating reactions after 3s
   useEffect(() => {
@@ -140,13 +164,14 @@ export function Game() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 50, tolerance: 8 } }),
   );
 
   const pendingAction = gameState?.pendingAction ?? null;
   useEffect(() => {
     if (pendingAction && pendingAction !== prevPendingRef.current) {
       setActionFlash(FLASH_LABELS[pendingAction.type] ?? 'Action !');
+      haptic([30, 50, 30]);
       const t = setTimeout(() => setActionFlash(null), 1800);
       prevPendingRef.current = pendingAction;
       return () => clearTimeout(t);
@@ -156,6 +181,55 @@ export function Game() {
     }
     prevPendingRef.current = pendingAction;
   }, [pendingAction]);
+
+  // ─── Automation: auto-draw at the start of my turn ──────────────────
+  // When it's my turn and I'm in the draw phase with no pending action,
+  // automatically draw after a short delay so the player sees whose turn it is.
+  const mySocketId = socket.id;
+  const isMyTurnAuto = gameState?.players[gameState.currentPlayerIndex]?.id === mySocketId;
+  useEffect(() => {
+    if (!gameState || !isMyTurnAuto) return;
+    if (gameState.turnPhase !== 'draw') return;
+    if (gameState.pendingAction) return;
+    if (gameState.phase !== 'playing') return;
+    const t = setTimeout(() => {
+      showAutoToast('Pioche automatique…', 1500);
+      audioManager.play(SOUND_NAMES.CARD_DRAW);
+      haptic(15);
+      socket.emit('game:draw');
+    }, 900);
+    return () => clearTimeout(t);
+  }, [gameState?.turnPhase, gameState?.currentPlayerIndex, isMyTurnAuto, gameState?.pendingAction, gameState?.phase]);
+
+  // ─── Automation: auto-end-turn when no actions remain ───────────────
+  // When I've used all my actions and there's nothing pending, automatically
+  // end the turn after a short delay. The player sees a toast explaining why.
+  // NOT triggered when the player has wildcards in play — rearranging them is
+  // a free action during your turn, and auto-ending would rob the player of it.
+  const hasWildcardsInPlay = gameState?.players
+    .find(p => p.id === mySocketId)
+    ?.propertySets.some(s => s.cards.some(c => c.type === 'property_wildcard')) ?? false;
+
+  useEffect(() => {
+    if (!gameState || !isMyTurnAuto) return;
+    if (gameState.turnPhase !== 'action') return;
+    if (gameState.pendingAction) return;
+    if (gameState.phase !== 'playing') return;
+    if (gameState.actionsRemaining > 0) return;
+    // Don't auto-end while the player is mid-targeting or dragging.
+    if (targeting) return;
+    if (dragged) return;
+    // Don't auto-end when wildcards are in play: the player may want to
+    // rearrange them for free before ending the turn manually.
+    if (hasWildcardsInPlay) return;
+    const t = setTimeout(() => {
+      showAutoToast('Plus d\'actions — fin de ton tour', 2000);
+      haptic(10);
+      audioManager.play(SOUND_NAMES.TURN_END);
+      socket.emit('game:end-turn');
+    }, 1400);
+    return () => clearTimeout(t);
+  }, [gameState?.actionsRemaining, gameState?.turnPhase, isMyTurnAuto, gameState?.pendingAction, gameState?.phase, targeting, dragged, hasWildcardsInPlay]);
 
   if (!gameState) return null;
 
@@ -346,6 +420,7 @@ export function Game() {
     }
 
     audioManager.play(SOUND_NAMES.CARD_PLAY_ACTION);
+    haptic(20);
     socket.emit('game:play-card', { cardId: targeting.cardId, ...opts });
     setTargeting(null);
     setSelectedCardId(null);
@@ -366,7 +441,8 @@ export function Game() {
     if (targeting) { cancelTargeting(); return; }
     if (isDiscardPhase) {
       // Multi-select: a click toggles the selection, the banner button discards the batch.
-      // (Drag onto the discard pile still discards a single card.)
+      // (Drag onto the discard pile asks for confirmation, then discards a single card.)
+      haptic(5);
       setDiscardSelection(prev =>
         prev.includes(card.id) ? prev.filter(id => id !== card.id) : [...prev, card.id]);
       return;
@@ -383,6 +459,7 @@ export function Game() {
     } else if (card.type === 'action' || card.type === 'rent') {
       audioManager.play(SOUND_NAMES.CARD_PLAY_ACTION);
     }
+    haptic(15);
     socket.emit('game:play-card', { cardId: card.id, ...opts });
     setSelectedCardId(null);
     setTargeting(null);
@@ -433,9 +510,10 @@ export function Game() {
   /** Color drop panels shown over my properties for the card being dragged. */
   function dropOverlayFor(info: DragInfo | null): { title: string; options: ColorOption[]; empty?: string } | null {
     if (!info) return null;
-    const { card, source, fromColor } = info;
+    const { card, source } = info;
     if (source === 'table') {
-      return canRearrange ? { title: 'Déplacer le joker', options: wildcardOptions(card, mySets, fromColor) } : null;
+      // No color overlay: the target sets themselves are the drop zones.
+      return null;
     }
     if (!isActionPhase) return null;
     if (card.type === 'rent') {
@@ -478,17 +556,6 @@ export function Game() {
   function handleDragEnd(event: DragEndEvent) {
     setDragged(null);
     const { active, over } = event;
-    const activeId = String(active.id);
-    const overId = over ? String(over.id) : null;
-
-    // Reorder my property sets (display only, drag by the grip handle)
-    if (activeId.startsWith('pset-') && overId?.startsWith('pset-') && activeId !== overId) {
-      const ids = orderedSets.map(s => `pset-${s.id}`);
-      const from = ids.indexOf(activeId);
-      const to = ids.indexOf(overId);
-      if (from !== -1 && to !== -1) reorderSets(from, to);
-      return;
-    }
 
     const data = active.data.current as DragInfo | undefined;
     if (!over || !data?.card) return;
@@ -505,19 +572,24 @@ export function Game() {
 
     audioManager.play(SOUND_NAMES.CARD_DROP);
 
-    // Wildcard already on the table
+    // Wildcard already on the table: drop directly on a target set.
     if (data.source === 'table') {
+      if (dropId.startsWith('pset-')) {
+        const targetColor = over.data.current?.color as PropertyColor | undefined;
+        if (targetColor && targetColor !== data.fromColor) { haptic(10); rearrange(card, targetColor); }
+        return;
+      }
+      // Fallback: color panel (kept for safety, no longer shown for table drags).
       const toColor = over.data.current?.color as PropertyColor | undefined;
-      if (dropId.startsWith('color-') && toColor && toColor !== data.fromColor) rearrange(card, toColor);
+      if (dropId.startsWith('color-') && toColor && toColor !== data.fromColor) { haptic(10); rearrange(card, toColor); }
       return;
     }
 
     // Discard phase: only discard pile accepts
     if (turnPhase === 'discard') {
       if (dropId === 'drop-discard') {
-        audioManager.play(SOUND_NAMES.CARD_DISCARD);
-        socket.emit('game:discard', { cardIds: [card.id] });
-        setSelectedCardId(null);
+        // Confirm first: a stray drag must not irreversibly discard a card.
+        setConfirmDiscardDrag(card);
       }
       return;
     }
@@ -525,6 +597,7 @@ export function Game() {
 
     if (dropId.startsWith('color-')) {
       const color = over.data.current?.color as PropertyColor;
+      haptic(10);
       if (card.type === 'rent') startRent(card, color);
       else playCardSimple(card, { color });
       return;
@@ -532,6 +605,7 @@ export function Game() {
 
     if (dropId === 'drop-bank' || dropId === 'drop-discard') {
       if (card.type === 'property' || card.type === 'property_wildcard') return;
+      haptic(10);
       playCardSimple(card, { asMoney: true });
       return;
     }
@@ -546,9 +620,10 @@ export function Game() {
         });
         return;
       }
-      if (card.type === 'money') { playCardSimple(card, { asMoney: true }); return; }
-      if (card.type === 'property') { playCardSimple(card); return; }
+      if (card.type === 'money') { haptic(10); playCardSimple(card, { asMoney: true }); return; }
+      if (card.type === 'property') { haptic(10); playCardSimple(card); return; }
       if (card.type === 'action' && (card.actionType === 'pass_go' || card.actionType === 'its_my_birthday')) {
+        haptic(10);
         playCardSimple(card);
         return;
       }
@@ -563,14 +638,17 @@ export function Game() {
       const opponentId = over.data.current?.playerId as string;
       if (!opponentId) return;
 
+      // Money dropped on an opponent: auto-bank (no reason to target them with cash).
+      if (card.type === 'money') {
+        showAutoToast('Argent banqué automatiquement', 1500);
+        playCardSimple(card, { asMoney: true });
+        return;
+      }
+
+      // Debt collector dropped on a specific opponent: target is unambiguous,
+      // play immediately. Players know the rules — no confirmation friction.
       if (card.type === 'action' && card.actionType === 'debt_collector') {
-        // Destructive instant play: ask for confirmation before emitting.
-        const target = opponents.find(p => p.id === opponentId);
-        setConfirmDebtCollector({
-          card,
-          targetPlayerId: opponentId,
-          targetName: target?.name ?? 'ce joueur',
-        });
+        playCardSimple(card, { targetPlayerId: opponentId });
         return;
       }
       if (card.type === 'action' && ['sly_deal', 'deal_breaker', 'forced_deal'].includes(card.actionType)) {
@@ -586,7 +664,10 @@ export function Game() {
       }
       if (card.type === 'action' && card.actionType === 'its_my_birthday') {
         playCardSimple(card);
+        return;
       }
+      // Any other card dropped on an opponent: bank it as money.
+      playCardSimple(card, { asMoney: true });
     }
   }
 
@@ -722,8 +803,8 @@ export function Game() {
           </div>
 
           {me && (
-            <div className={`board-me ${isMyTurn ? 'board-me-active' : ''}`}>
-              <DropZone id="drop-property" className="my-zone my-properties-zone">
+            <div className={`board-me ${isMyTurn ? 'board-me-active' : ''} ${mySets.length === 0 && me.bank.length === 0 ? 'board-me-empty' : ''}`}>
+              <DropZone id="drop-property" className={`my-zone my-properties-zone ${mySets.length === 0 ? 'zone-compact' : ''}`}>
                 <div className="zone-head">
                   <h3>Mes propriétés</h3>
                   <SetPips complete={mySets.filter(s => s.isComplete).length} />
@@ -738,6 +819,7 @@ export function Game() {
                       set={set}
                       targeting={targeting}
                       canRearrange={canRearrange}
+                      wildcardDrag={dragged && dragged.source === 'table' ? dragged : null}
                       onClickSet={handleMySetClick}
                       onClickCard={handleMyCardClick}
                       onWildcardClick={handleWildcardClick}
@@ -759,7 +841,7 @@ export function Game() {
                 </AnimatePresence>
               </DropZone>
 
-              <DropZone id="drop-bank" className="my-zone my-bank-zone">
+              <DropZone id="drop-bank" className={`my-zone my-bank-zone ${me.bank.length === 0 ? 'zone-compact' : ''}`}>
                 <BankPile cards={me.bank} size="sm" emptyLabel="Dépose ton argent ici" />
               </DropZone>
             </div>
@@ -845,6 +927,22 @@ export function Game() {
           )}
         </AnimatePresence>
 
+        {/* Auto-action toast: informs the player when the game automates something. */}
+        <AnimatePresence>
+          {autoToast && (
+            <motion.div
+              key="auto-toast"
+              className="auto-toast"
+              initial={{ y: 20, opacity: 0, scale: 0.9 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: -10, opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.25, ease: 'easeOut' }}
+            >
+              {autoToast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <div className="floating-reactions">
           {floatingReactions.map(r => (
             <div key={r.id} className="floating-reaction" style={{ left: `${r.x}%` }}>
@@ -885,7 +983,7 @@ export function Game() {
 
             <div className="hand-bar-actions">
               {isMyTurn && turnPhase === 'draw' && (
-                <button className="btn btn-primary btn-big" onClick={() => { audioManager.play(SOUND_NAMES.CARD_DRAW); socket.emit('game:draw'); }}>
+                <button className="btn btn-primary btn-big" onClick={() => { audioManager.play(SOUND_NAMES.CARD_DRAW); haptic(15); socket.emit('game:draw'); }}>
                   Piocher {hand.length === 0 ? '5' : '2'} cartes
                 </button>
               )}
@@ -912,14 +1010,16 @@ export function Game() {
             </div>
 
             <div className="hand-bar-tools">
-              <button className="btn-icon" onClick={() => setShowLeaveConfirm(true)} title="Retour au menu">
-                Menu
+              <button className="btn-icon btn-icon-only" onClick={() => setShowLeaveConfirm(true)} title="Retour au menu" aria-label="Retour au menu">
+                <span className="hide-mobile">Menu</span>
+                <span className="show-mobile">&#9776;</span>
               </button>
               {isActionPhase && (
                 <button className="btn btn-secondary btn-end-turn" onClick={() => {
                   if (hand.length > 7 && gameState.actionsRemaining > 0) {
                     setShowDiscardConfirm(true);
                   } else {
+                    haptic(10);
                     audioManager.play(SOUND_NAMES.TURN_END);
                     socket.emit('game:end-turn');
                   }
@@ -927,13 +1027,14 @@ export function Game() {
                   Fin du tour
                 </button>
               )}
-              <button className="btn-icon" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'}>
-                {handVisible ? 'Cacher' : `Main (${hand.length})`}
+              <button className="btn-icon btn-icon-only" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'} aria-label={handVisible ? 'Cacher la main' : `Afficher la main (${hand.length} cartes)`}>
+                <span className="hide-mobile">{handVisible ? 'Cacher' : `Main (${hand.length})`}</span>
+                <span className="show-mobile">{handVisible ? '&#8211;' : `+${hand.length}`}</span>
               </button>
-              <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat">
+              <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat" aria-label="Ouvrir le chat">
                 &#128172;
               </button>
-              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions">
+              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions" aria-label="Ouvrir les réactions">
                 &#128293;
               </button>
             </div>
@@ -957,11 +1058,31 @@ export function Game() {
                 </button>
                 <button className="btn btn-danger" onClick={() => {
                   setShowDiscardConfirm(false);
+                  haptic(10);
                   audioManager.play(SOUND_NAMES.TURN_END);
                   socket.emit('game:end-turn');
                 }}>
                   Défausser quand même
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmDiscardDrag && (
+          <div className="modal-overlay" onClick={() => setConfirmDiscardDrag(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+              <div className="modal-title">Défausser {displayName(confirmDiscardDrag)} ?</div>
+              <p className="modal-sub">Cette action est irréversible.</p>
+              <div className="modal-actions">
+                <button className="btn btn-secondary" onClick={() => setConfirmDiscardDrag(null)}>Annuler</button>
+                <button className="btn btn-danger" onClick={() => {
+                  audioManager.play(SOUND_NAMES.CARD_DISCARD);
+                  haptic(15);
+                  socket.emit('game:discard', { cardIds: [confirmDiscardDrag.id] });
+                  setConfirmDiscardDrag(null);
+                  setSelectedCardId(null);
+                }}>Défausser</button>
               </div>
             </div>
           </div>
@@ -994,31 +1115,6 @@ export function Game() {
           </div>
         )}
 
-        {confirmDebtCollector && (
-          <div className="modal-overlay" onClick={() => setConfirmDebtCollector(null)}>
-            <div className="modal" onClick={e => e.stopPropagation()}>
-              <div className="modal-title">Jouer Collecteur de dette sur {confirmDebtCollector.targetName} ?</div>
-              <p className="modal-sub">
-                {confirmDebtCollector.targetName} devra te payer 5M immédiatement. La carte sera consommée.
-              </p>
-              <div className="modal-actions">
-                <button className="btn btn-secondary" onClick={() => setConfirmDebtCollector(null)}>
-                  Annuler
-                </button>
-                <button
-                  className="btn btn-danger"
-                  onClick={() => {
-                    playCardSimple(confirmDebtCollector.card, { targetPlayerId: confirmDebtCollector.targetPlayerId });
-                    setConfirmDebtCollector(null);
-                  }}
-                >
-                  Jouer la carte
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         {colorPicker && (
           <ColorPicker
             options={colorPicker.options}
@@ -1029,7 +1125,11 @@ export function Game() {
         )}
 
         <DragOverlay dropAnimation={null}>
-          {dragged && !dragInHand ? <CardGhost card={dragged.card} activeColor={dragged.fromColor} /> : null}
+          {dragged && !dragInHand ? (
+            <div className={isMobile ? 'drag-ghost-mobile' : ''}>
+              <CardGhost card={dragged.card} activeColor={dragged.fromColor} />
+            </div>
+          ) : null}
         </DragOverlay>
       </div>
     </DndContext>

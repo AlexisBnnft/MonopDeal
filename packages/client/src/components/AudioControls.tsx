@@ -15,6 +15,7 @@ export function AudioControls() {
         className="audio-mute-btn"
         onClick={toggleMute}
         title={muted ? 'Activer le son' : 'Couper le son'}
+        aria-label={muted ? 'Activer le son' : 'Couper le son'}
       >
         {muted || volume === 0 ? (
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -63,9 +63,18 @@ export function Card({ card, size = 'md', className = '', activeColor, title }: 
   const rotated = card.type === 'property_wildcard' && card.colors !== 'all'
     && activeColor !== undefined && activeColor === card.colors[1];
 
+  // Accent color for the left spine — always visible even when cards overlap.
+  const accent = card.type === 'property' ? COLOR_HEX[card.color]
+    : card.type === 'money' ? (MONEY_TINT[card.value] ?? MONEY_TINT[1])
+    : card.type === 'action' ? (ACTION_TINT[card.actionType] ?? '#c8102e')
+    : card.type === 'rent' ? (card.colors === 'all' ? '#e0242b' : COLOR_HEX[card.colors[0]])
+    : card.type === 'property_wildcard' ? (card.colors === 'all' ? '#e0242b' : COLOR_HEX[activeColor ?? card.colors[0]])
+    : 'transparent';
+
   return (
     <div
       className={`mcard mcard-${size} mcard-${card.type.replace('_', '-')} ${rotated ? 'mcard-rotated' : ''} ${className}`}
+      style={{ '--card-accent': accent } as CSSProperties}
       title={title ?? `${displayName(card)} — ${card.description}`}
       data-card-id={card.id}
     >

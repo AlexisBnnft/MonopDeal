@@ -8,8 +8,8 @@ import {
 
 const NO_TIMERS = { turnTimeoutMs: 0, respondTimeoutMs: 0 };
 
-describe('getState(viewerId) — confidentialité de la banque (règle 6.1)', () => {
-  it('banque pleine pour le viewer, masquée pour les autres avec bankTotal/bankCount', () => {
+describe('getState(viewerId) — banque publique (argent face visible)', () => {
+  it('banque visible pour tous les joueurs avec bankTotal/bankCount', () => {
     const { engine, raw } = makeEngine(NO_TIMERS);
     const a1 = money(5);
     const a2 = money(3);
@@ -22,23 +22,22 @@ describe('getState(viewerId) — confidentialité de la banque (règle 6.1)', ()
     const pb = stA.players.find(p => p.id === 'B')!;
     const pc = stA.players.find(p => p.id === 'C')!;
 
-    // Viewer : banque pleine + totaux
+    // Banque pleine pour tout le monde (argent face visible dans le vrai jeu)
     expect(pa.bank.map(c => c.id)).toEqual([a1.id, a2.id]);
     expect(pa.bankTotal).toBe(8);
     expect(pa.bankCount).toBe(2);
 
-    // Adversaires : banque vide mais totaux remplis
-    expect(pb.bank).toEqual([]);
+    expect(pb.bank.map(c => c.id)).toEqual([b1.id]);
     expect(pb.bankTotal).toBe(4);
     expect(pb.bankCount).toBe(1);
     expect(pc.bank).toEqual([]);
     expect(pc.bankTotal).toBe(0);
     expect(pc.bankCount).toBe(0);
 
-    // Vue de B : sa propre banque est pleine, celle de A masquée
+    // Vue de B : toutes les banques sont visibles
     const stB = engine.getState('B');
     expect(stB.players.find(p => p.id === 'B')!.bank.map(c => c.id)).toEqual([b1.id]);
-    expect(stB.players.find(p => p.id === 'A')!.bank).toEqual([]);
+    expect(stB.players.find(p => p.id === 'A')!.bank.map(c => c.id)).toEqual([a1.id, a2.id]);
     expect(stB.players.find(p => p.id === 'A')!.bankTotal).toBe(8);
   });
 

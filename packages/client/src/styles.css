@@ -1610,3 +1610,77 @@ input:focus { border-color: var(--mono-red); }
 @media (max-width: 380px) {
   .logo-sm .logo-deal { display: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   rl_baby additions re-integrated into the ui-revamp design system
+   (AI game launcher, bot badge, audio controls)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── AI game launcher (Lobby) ─────────────────────────────────────── */
+.ai-options { display: flex; flex-direction: column; gap: 12px; }
+.ai-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-label { font-size: 0.9rem; font-weight: 700; color: var(--ink); opacity: 0.65; white-space: nowrap; }
+.btn-group { display: flex; gap: 6px; }
+.btn.btn-active { background: var(--gold); color: var(--ink); }
+
+/* ─── Bot badge (Room) ─────────────────────────────────────────────── */
+.badge-bot { background: var(--felt); color: #fff; }
+
+/* ─── Audio controls (topbar) ──────────────────────────────────────── */
+.audio-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  z-index: 50;
+}
+.audio-mute-btn {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--felt-line);
+  color: var(--text);
+  cursor: pointer;
+  padding: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+.audio-mute-btn:hover { background: rgba(0, 0, 0, 0.45); }
+.audio-slider-popup {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 6px;
+  background: var(--felt-dark);
+  border: 1px solid var(--felt-line);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.audio-slider {
+  width: 100px;
+  height: 4px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+.audio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--gold);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.audio-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--gold);
+  border-radius: 50%;
+  cursor: pointer;
+  border: none;
+}

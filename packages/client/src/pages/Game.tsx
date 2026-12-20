@@ -26,6 +26,9 @@ import { PendingActionBar, JsnChainBar } from '../components/game/ResponseBars.t
 import { ChatPanel } from '../components/game/ChatPanel.tsx';
 import { EndgameOverlay } from '../components/game/EndgameOverlay.tsx';
 import type { TargetingState, TargetingStep } from '../components/types.ts';
+import { audioManager } from '../audio/AudioManager.ts';
+import { SOUND_NAMES } from '../audio/soundMap.ts';
+import { AudioControls } from '../components/AudioControls.tsx';
 
 const FLASH_LABELS: Record<PendingAction['type'], string> = {
   rent: 'Loyer !',
@@ -322,6 +325,7 @@ export function Game() {
         break;
     }
 
+    audioManager.play(SOUND_NAMES.CARD_PLAY_ACTION);
     socket.emit('game:play-card', { cardId: targeting.cardId, ...opts });
     setTargeting(null);
     setSelectedCardId(null);
@@ -351,6 +355,14 @@ export function Game() {
   }
 
   function playCardSimple(card: AnyCard, opts: Record<string, any> = {}) {
+    // Play appropriate sound based on card type
+    if (opts.asMoney) {
+      audioManager.play(SOUND_NAMES.CARD_PLAY_MONEY);
+    } else if (card.type === 'property' || card.type === 'property_wildcard') {
+      audioManager.play(SOUND_NAMES.CARD_PLAY_PROPERTY);
+    } else if (card.type === 'action' || card.type === 'rent') {
+      audioManager.play(SOUND_NAMES.CARD_PLAY_ACTION);
+    }
     socket.emit('game:play-card', { cardId: card.id, ...opts });
     setSelectedCardId(null);
     setTargeting(null);
@@ -430,7 +442,10 @@ export function Game() {
 
   function handleDragStart(event: DragStartEvent) {
     const data = event.active.data.current as DragInfo | undefined;
-    if (data?.card) setDragged({ card: data.card, source: data.source, fromColor: data.fromColor });
+    if (data?.card) {
+      setDragged({ card: data.card, source: data.source, fromColor: data.fromColor });
+      audioManager.play(SOUND_NAMES.CARD_PICKUP);
+    }
     setDragInHand(data?.source === 'hand');
     setSelectedCardId(null);
   }
@@ -456,6 +471,8 @@ export function Game() {
 
     if (!isMyTurn) return;
 
+    audioManager.play(SOUND_NAMES.CARD_DROP);
+
     // Wildcard already on the table
     if (data.source === 'table') {
       const toColor = over.data.current?.color as PropertyColor | undefined;
@@ -466,6 +483,7 @@ export function Game() {
     // Discard phase: only discard pile accepts
     if (turnPhase === 'discard') {
       if (dropId === 'drop-discard') {
+        audioManager.play(SOUND_NAMES.CARD_DISCARD);
         socket.emit('game:discard', { cardIds: [card.id] });
         setSelectedCardId(null);
       }
@@ -601,6 +619,7 @@ export function Game() {
               </span>
             )}
           </div>
+          <AudioControls />
         </header>
 
         <div className="board">
@@ -765,6 +784,7 @@ export function Game() {
                   <button
                     className="discard-banner-btn"
                     onClick={() => {
+                      audioManager.play(SOUND_NAMES.CARD_DISCARD);
                       socket.emit('game:discard', { cardIds: discardSelection });
                       setDiscardSelection([]);
                     }}
@@ -833,7 +853,7 @@ export function Game() {
 
             <div className="hand-bar-actions">
               {isMyTurn && turnPhase === 'draw' && (
-                <button className="btn btn-primary btn-big" onClick={() => socket.emit('game:draw')}>
+                <button className="btn btn-primary btn-big" onClick={() => { audioManager.play(SOUND_NAMES.CARD_DRAW); socket.emit('game:draw'); }}>
                   Piocher {hand.length === 0 ? '5' : '2'} cartes
                 </button>
               )}
@@ -865,6 +885,7 @@ export function Game() {
                   if (hand.length > 7 && gameState.actionsRemaining > 0) {
                     setShowDiscardConfirm(true);
                   } else {
+                    audioManager.play(SOUND_NAMES.TURN_END);
                     socket.emit('game:end-turn');
                   }
                 }}>
@@ -901,6 +922,7 @@ export function Game() {
                 </button>
                 <button className="btn btn-danger" onClick={() => {
                   setShowDiscardConfirm(false);
+                  audioManager.play(SOUND_NAMES.TURN_END);
                   socket.emit('game:end-turn');
                 }}>
                   Défausser quand même

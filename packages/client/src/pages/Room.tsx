@@ -23,6 +23,7 @@ export function Room() {
               {p.name}
               {p.id === currentRoom.hostId && <span className="badge badge-host">Hôte</span>}
               {p.name === playerName && <span className="badge badge-you">Toi</span>}
+              {p.isBot && <span className="badge badge-bot">IA</span>}
             </li>
           ))}
         </ul>

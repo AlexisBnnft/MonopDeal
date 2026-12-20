@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 import type { ClientEvents, ServerEvents } from '@monopoly-deal/shared';
 import { roomManager } from '../rooms/RoomManager.js';
+import { botManager } from '../game/ai/BotManager.js';
 
 type IO = Server<ClientEvents, ServerEvents>;
 type TypedSocket = Socket<ClientEvents, ServerEvents>;
@@ -21,6 +22,40 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
     socket.emit('room:created', room);
     // Token secret envoyé uniquement au socket concerné
     socket.emit('room:token', { roomId: room.id, playerToken });
+    broadcastRoomsList(io, socket.id);
+  });
+
+  socket.on('room:create-ai', async ({ playerName, roomName, botCount, difficulty, fast }) => {
+    const { room, playerToken } = roomManager.createRoom(socket.id, playerName, roomName);
+    socket.join(room.id);
+    socket.emit('room:created', room);
+    // Token secret envoyé uniquement au socket concerné
+    socket.emit('room:token', { roomId: room.id, playerToken });
+
+    const addr = (io as any).httpServer?.address?.();
+    const port = typeof addr === 'object' && addr ? addr.port : 3003;
+    const serverUrl = `http://localhost:${port}`;
+
+    try {
+      await botManager.spawnBots(room.id, botCount, difficulty, serverUrl, fast);
+      // Wait for bots to fully join, then auto-start
+      await new Promise(r => setTimeout(r, 500));
+
+      const updatedRoom = roomManager.getRoomInfo(room.id);
+      if (updatedRoom) {
+        io.to(room.id).emit('room:updated', updatedRoom);
+      }
+
+      const game = roomManager.startGame(room.id);
+      if (game) {
+        broadcastState(io, room.id);
+        const ri = roomManager.getRoomInfo(room.id);
+        if (ri) io.to(room.id).emit('room:updated', ri);
+      }
+    } catch (err) {
+      console.error('[room:create-ai] Failed to spawn bots:', err);
+      socket.emit('error', 'Failed to create AI game');
+    }
     broadcastRoomsList(io, socket.id);
   });
 
@@ -226,8 +261,9 @@ function handleLeave(io: IO, socket: TypedSocket) {
   if (result.room) {
     io.to(result.roomId).emit('room:updated', result.room);
   } else {
-    // Room supprimée : on nettoie le dédoublonnage de notifications
+    // Room supprimée : on nettoie le dédoublonnage de notifications et les bots
     lastNotifiedAction.delete(result.roomId);
+    botManager.cleanupRoom(result.roomId);
   }
 
   // Câblage déconnexion : le moteur gère les conséquences (timeout, forfait…)
@@ -264,11 +300,21 @@ export function broadcastState(io: IO, roomId: string) {
 
   const socketIds = io.sockets.adapter.rooms.get(roomId);
   if (socketIds) {
+    // Send hands BEFORE state so that when game:state triggers client-side
+    // logic (bot onStateUpdate, RL env decision check), the hand is current.
     for (const socketId of socketIds) {
       const playerSocket = io.sockets.sockets.get(socketId);
       if (!playerSocket) continue;
-      playerSocket.emit('game:state', game.getState(socketId));
       playerSocket.emit('game:hand', game.getHand(socketId));
+    }
+    // État personnalisé par socket (confidentialité de la banque, règle 6.1).
+    // Les bots sont des clients de confiance spawnés par le serveur : ils reçoivent
+    // l'état complet, comme celui sur lequel les stratégies (dont le modèle PPO) ont été entraînées.
+    const botSocketIds = new Set(botManager.getBotSocketIds(roomId));
+    for (const socketId of socketIds) {
+      const playerSocket = io.sockets.sockets.get(socketId);
+      if (!playerSocket) continue;
+      playerSocket.emit('game:state', botSocketIds.has(socketId) ? game.getState() : game.getState(socketId));
     }
   }
 

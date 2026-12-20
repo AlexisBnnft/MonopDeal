@@ -9,6 +9,8 @@ interface RoomPlayer {
   connected: boolean;
   /** Token secret de réjoin, associé au joueur (survit au changement de socketId). */
   playerToken: string;
+  /** true pour les joueurs bot (IA) — détecté à la jointure via le suffixe « (IA) ». */
+  isBot: boolean;
 }
 
 interface Room {
@@ -36,7 +38,7 @@ class RoomManager {
       id: roomId,
       name: roomName,
       hostId: socketId,
-      players: new Map([[socketId, { socketId, name: playerName, connected: true, playerToken }]]),
+      players: new Map([[socketId, { socketId, name: playerName, connected: true, playerToken, isBot: false }]]),
       maxPlayers: 5,
       game: null,
     };
@@ -53,7 +55,8 @@ class RoomManager {
     if (room.game) return null; // Can't join mid-game
 
     const playerToken = randomUUID();
-    room.players.set(socketId, { socketId, name: playerName, connected: true, playerToken });
+    const isBot = playerName.endsWith('(IA)');
+    room.players.set(socketId, { socketId, name: playerName, connected: true, playerToken, isBot });
     this.socketToRoom.set(socketId, roomId);
     return { room: this.getRoomInfo(roomId)!, playerToken };
   }
@@ -154,6 +157,7 @@ class RoomManager {
         id,
         name: p.name,
         connected: p.connected,
+        isBot: p.isBot,
       })),
       maxPlayers: room.maxPlayers,
       phase: room.game

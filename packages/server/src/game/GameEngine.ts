@@ -78,8 +78,8 @@ export class GameEngine {
       }
     }
 
-    this.turnPhase = 'draw';
-    this.turnDeadline = this.turnTimeoutMs > 0 ? Date.now() + this.turnTimeoutMs : null;
+    // Pioche automatique en début de partie (auto-draw rl_baby) — arme aussi le timer de tour (audit #7).
+    this.autoDrawCurrentPlayer();
   }
 
   // ─── Core Actions ───────────────────────────────────────────────────
@@ -88,16 +88,10 @@ export class GameEngine {
     if (this.winnerId) return { error: 'Game is over' };
     if (this.pendingAction) return { error: 'Pending action must be resolved first' };
     if (this.playerOrder[this.currentPlayerIndex] !== playerId) return { error: 'Not your turn' };
-    if (this.turnPhase !== 'draw') return { error: 'Already drew cards this turn' };
-
-    // Fix 2: draw 5 when hand empty at start of turn
-    const handSize = this.hands.get(playerId)!.length;
-    const drawCount = handSize === 0 ? 5 : 2;
-    const drawn = this.drawCards(playerId, drawCount);
-    this.turnPhase = 'action';
-    this.actionsRemaining = 3;
-    this.turnDeadline = this.turnTimeoutMs > 0 ? Date.now() + this.turnTimeoutMs : null;
-    this.lastAction = `${this.getName(playerId)} drew ${drawn} cards`;
+    // Auto-draw makes this a no-op; kept for backward compatibility.
+    // (Fix 2 « 5 cartes si main vide » vit dans autoDrawCurrentPlayer.)
+    if (this.turnPhase !== 'draw') return {};
+    this.autoDrawCurrentPlayer();
     return {};
   }
 
@@ -235,6 +229,7 @@ export class GameEngine {
       return {};
     }
 
+    if (pa.jsnChain) return { error: 'Waiting for Just Say No chain to resolve' };
     if (!pa.targetPlayerIds.includes(playerId)) return { error: 'Not your action to respond to' };
     if (pa.respondedPlayerIds.includes(playerId)) return { error: 'Already responded' };
 
@@ -283,6 +278,8 @@ export class GameEngine {
         pa.respondedPlayerIds.push(playerId);
         this.lastAction = `${this.getName(playerId)} paid $${result.paid}M`;
         // Audit #4 : le receveur du paiement peut gagner en recevant des propriétés.
+        // (checkWin ci-dessous ; les vols/échanges passent par applyStealOrSwap qui
+        //  appelle checkWin — correctifs rl_baby conservés.)
         this.checkWin(pa.sourcePlayerId);
         break;
       }
@@ -1119,12 +1116,25 @@ export class GameEngine {
       this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.playerOrder.length;
       attempts++;
     }
-    this.turnPhase = 'draw';
-    this.actionsRemaining = 0;
     this.turnNumber++;
-    this.turnDeadline = this.turnTimeoutMs > 0 ? Date.now() + this.turnTimeoutMs : null;
     this.respondDeadline = null;
-    this.lastAction = `It's ${this.getName(this.playerOrder[this.currentPlayerIndex])}'s turn`;
+    this.autoDrawCurrentPlayer();
+  }
+
+  /**
+   * Pioche automatique en début de tour (rl_baby) : 2 cartes, ou 5 si la main
+   * est vide (Fix 2). Passe le tour en phase 'action' et arme le timer de tour
+   * (audit #7 — robustesse AFK/déconnexion).
+   */
+  private autoDrawCurrentPlayer() {
+    const playerId = this.playerOrder[this.currentPlayerIndex];
+    const handSize = this.hands.get(playerId)!.length;
+    const drawCount = handSize === 0 ? 5 : 2;
+    const drawn = this.drawCards(playerId, drawCount);
+    this.turnPhase = 'action';
+    this.actionsRemaining = 3;
+    this.turnDeadline = this.turnTimeoutMs > 0 ? Date.now() + this.turnTimeoutMs : null;
+    this.lastAction = `${this.getName(playerId)} drew ${drawn} cards`;
   }
 
   /** Crée un pendingAction et arme le timer de réponse. */
@@ -1151,11 +1161,12 @@ export class GameEngine {
    * - Pour le viewer : bank pleine + bankTotal/bankCount.
    * - Pour les autres : bank vide mais bankTotal/bankCount remplis.
    * - orphelins et propertySets visibles pour tous.
+   * - Sans `viewerId` (usage local : simulateur / entraînement RL) : vue complète.
    */
-  getState(viewerId: string): GameState {
+  getState(viewerId?: string): GameState {
     const players: Player[] = this.playerOrder.map(id => {
       const bank = this.banks.get(id)!;
-      const isViewer = id === viewerId;
+      const isViewer = viewerId === undefined || id === viewerId;
       return {
         id,
         name: this.playerNames.get(id)!,
@@ -1220,6 +1231,11 @@ export class GameEngine {
 
     // Update winnerId
     if (this.winnerId === oldId) this.winnerId = newId;
+  }
+
+  /** Full discard pile (public info — face-up cards). Used for card counting. */
+  getFullDiscardPile(): AnyCard[] {
+    return [...this.discardPile];
   }
 
   setDisconnected(playerId: string) { this.playerConnected.set(playerId, false); }

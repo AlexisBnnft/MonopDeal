@@ -76,6 +76,8 @@ export interface RiggedGame {
   setBank(playerId: string, cards: AnyCard[]): void;
   /** Replace a player's property sets with exactly these sets. */
   setProperties(playerId: string, sets: PropertySet[]): void;
+  /** Replace a player's orphan pile (posed houses/hotels, rule 7.14/8.4). */
+  setOrphans(playerId: string, cards: AnyCard[]): void;
   /** Replace the draw pile. The LAST element is drawn first (engine pop()s). */
   setDrawPile(cards: AnyCard[]): void;
   /** Replace the discard pile. */
@@ -84,6 +86,7 @@ export interface RiggedGame {
   hand(playerId: string): AnyCard[];
   bank(playerId: string): AnyCard[];
   sets(playerId: string): PropertySet[];
+  orphans(playerId: string): AnyCard[];
 }
 
 export function newGame(playerCount = 2): RiggedGame {
@@ -110,6 +113,11 @@ export function newGame(playerCount = 2): RiggedGame {
       p.length = 0;
       p.push(...sets);
     },
+    setOrphans(playerId, cards) {
+      const o = e.orphans.get(playerId);
+      o.length = 0;
+      o.push(...cards);
+    },
     setDrawPile(cards) {
       e.drawPile = [...cards];
     },
@@ -127,6 +135,9 @@ export function newGame(playerCount = 2): RiggedGame {
     },
     sets(playerId) {
       return e.properties.get(playerId) as PropertySet[];
+    },
+    orphans(playerId) {
+      return e.orphans.get(playerId) as AnyCard[];
     },
   };
 }

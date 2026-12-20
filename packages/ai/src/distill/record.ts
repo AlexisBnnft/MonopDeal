@@ -29,6 +29,11 @@
  * worker, docs/rl-architecture.md section 5):
  *   - JSN-chain counters are auto-declined for every seat (teachers were
  *     themselves trained under this rule), so no counter decisions appear.
+ *   - Rearrange (Fix 10): strategies opting in via chooseRearrange are asked
+ *     before every action-phase decision, mirroring Simulator.ts. Opponent
+ *     moves are applied directly (not recorded); teacher moves go through the
+ *     DecisionDriver and ARE recorded as primitive sequences (31/82+i/32+k),
+ *     with the mode-exit skip (81) recorded when the teacher stops.
  *   - The legacy HardAI wrapper does not expose setDiscardPile, so the old
  *     PPO teacher runs without discard-pile card-counting features (same as
  *     the old Simulator's treatment of HardAI). HeuristicAI IS fed the full
@@ -46,7 +51,7 @@ import type { AnyCard, GameState, PendingAction } from '@monopoly-deal/shared';
 import { GameEngine } from '../../../server/src/game/GameEngine.js';
 import { DecisionDriver } from '../../../server/src/game/ai/decisions/DecisionDriver.js';
 import { payablePool } from '../../../server/src/game/ai/decisions/contexts.js';
-import { MAX_ACTIONS, type DecisionPoint } from '../../../server/src/game/ai/decisions/types.js';
+import { MAX_ACTIONS, IDX_REARRANGE_SKIP, type DecisionPoint } from '../../../server/src/game/ai/decisions/types.js';
 import type { AIStrategy } from '../../../server/src/game/ai/types.js';
 import { HardAI } from '../../../server/src/game/ai/HardAI.js';
 import { MediumAI } from '../../../server/src/game/ai/MediumAI.js';
@@ -57,6 +62,7 @@ import { HeuristicAI } from '../../../server/src/game/ai/HeuristicAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import {
   ActionMapper, decisionInfoOf, intentFromAction, intentFromDiscard, intentFromResponse,
+  intentFromRearrange,
 } from './mapAction.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -204,7 +210,7 @@ export function playOneGame(opts: {
 
   let iterations = 0;
   while (iterations++ < MAX_ITERATIONS) {
-    const state = engine.getState();
+    let state = engine.getState();
     if (state.phase === 'finished') break;
     const pa = state.pendingAction;
 
@@ -240,7 +246,43 @@ export function playOneGame(opts: {
     const hand = engine.getHand(currentId);
 
     if (currentId === teacherId) {
-      const dp = driver.current();
+      let dp = driver.current();
+
+      // ── Rearrange block (mirrors Simulator.ts: chooseRearrange is asked
+      // ── before every action-phase decision, looping until no move). Teacher
+      // ── moves are driven through the DecisionDriver so they are RECORDED as
+      // ── primitive sequences (31 enter -> 82+i wildcard -> 32+k color -> 81
+      // ── skip); the engine calls are identical to Simulator's direct ones.
+      if (teacher.chooseRearrange && dp && (dp.kind === 'turn-action' || dp.kind === 'rearrange')) {
+        for (let r = 0; r < 5; r++) {
+          const st = engine.getState();
+          if (st.phase === 'finished') break;
+          const d = driver.current();
+          if (!d || (d.kind !== 'turn-action' && d.kind !== 'rearrange')) break;
+          // NB: Simulator does not feed the discard pile before chooseRearrange.
+          const moves = teacher.chooseRearrange(st, engine.getHand(teacherId), teacherId);
+          if (!moves || moves.length === 0) break;
+          stats.macros++;
+          const res = mapper.apply(intentFromRearrange(moves[0]), onStep);
+          if (res.adjusted) stats.adjusted++;
+          if (!res.ok) {
+            noteSkip(res);
+            break;
+          }
+        }
+        // Exit rearrange mode if we entered it — a recorded primitive decision
+        // (the policy must learn to leave rearrange mode before acting).
+        const d2 = driver.current();
+        if (d2 && d2.kind === 'rearrange' && d2.mask[IDX_REARRANGE_SKIP]) {
+          onStep(d2, IDX_REARRANGE_SKIP);
+          driver.choose(IDX_REARRANGE_SKIP);
+        }
+        dp = driver.current();
+        // Rearranges mutated the table — re-fetch before chooseAction uses it
+        // (mirrors Simulator.ts re-fetching state after its rearrange block).
+        state = engine.getState();
+      }
+
       if (dp && dp.kind === 'discard') {
         stats.macros++;
         feedDiscardPile(engine, teacher);
@@ -301,6 +343,21 @@ export function playOneGame(opts: {
     }
     if (state.turnPhase === 'action') {
       if (state.actionsRemaining <= 0) { engine.endTurn(currentId); continue; }
+      // Optional free wildcard rearrangement (engine rule Fix 10) — verbatim
+      // mirror of Simulator.ts: loop chooseRearrange until no move, direct
+      // engine.rearrange calls (opponent decisions are not recorded).
+      if (strategy.chooseRearrange) {
+        for (let r = 0; r < 5; r++) {
+          const st = engine.getState();
+          if (st.phase === 'finished') break;
+          const moves = strategy.chooseRearrange(st, engine.getHand(currentId), currentId);
+          if (!moves || moves.length === 0) break;
+          const rearranged = engine.rearrange(currentId, moves[0].cardId, moves[0].toColor);
+          if (rearranged.error) break;
+        }
+        state = engine.getState();
+        if (state.phase === 'finished') continue;
+      }
       feedDiscardPile(engine, strategy);
       const action = strategy.chooseAction(state, hand, currentId);
       if (!action || action.type === 'end-turn') { engine.endTurn(currentId); continue; }

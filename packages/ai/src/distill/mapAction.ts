@@ -31,18 +31,27 @@
  * teacher action the primitive space cannot express), the macro is aborted:
  * any open param chain is cancelled via index 47 (not recorded), and the
  * caller applies a fallback to keep the game alive and counts the skip.
+ *
+ * Rearrange (engine rule Fix 10, free wildcard moves on your own turn) is
+ * supported via the `rearrange` intent: enter mode (31) -> wildcard slot
+ * (82+i) -> rearrange-color param (32+k, commits engine.rearrange). The
+ * caller exits rearrange mode with the skip primitive (81) when the teacher
+ * has no further moves, mirroring Simulator.ts's chooseRearrange loop.
  */
 
+import type { PropertyColor } from '@monopoly-deal/shared';
 import type { GameEngine } from '../../../server/src/game/GameEngine.js';
 import type { AIAction, AIResponse, PlayCardOpts } from '../../../server/src/game/ai/types.js';
 import type { DecisionDriver } from '../../../server/src/game/ai/decisions/DecisionDriver.js';
 import {
-  defaultChainFor, paramCandidates, payablePool,
+  defaultChainFor, paramCandidates, payablePool, rearrangeCandidates,
+  rearrangeColorCandidates, tableWildcards,
 } from '../../../server/src/game/ai/decisions/contexts.js';
 import { sortHand } from '../../../server/src/game/ai/decisions/sortHand.js';
 import {
-  IDX_BANK_SLOT_BASE, IDX_DISCARD_SLOT_BASE, IDX_END_TURN, IDX_PARAM_CANCEL,
-  IDX_PARAM_SLOT_BASE, IDX_PAY_FINISH, IDX_PAY_SLOT_BASE, IDX_PLAY_SLOT_BASE,
+  IDX_BANK_SLOT_BASE, IDX_DISCARD_SLOT_BASE, IDX_END_TURN, IDX_ENTER_REARRANGE,
+  IDX_PARAM_CANCEL, IDX_PARAM_SLOT_BASE, IDX_PAY_FINISH, IDX_PAY_SLOT_BASE,
+  IDX_PLAY_SLOT_BASE, IDX_REARRANGE_SKIP, IDX_REARRANGE_SLOT_BASE,
   IDX_RESPOND_ACCEPT, IDX_RESPOND_REJECT,
   MAX_HAND_SLOTS, MAX_PARAM_SLOTS, MAX_POOL_SLOTS,
   type DecisionInfo, type DecisionPoint, type ParamKind,
@@ -54,7 +63,8 @@ export type TeacherIntent =
   | { kind: 'end-turn' }
   | { kind: 'play-card'; cardId: string; opts: PlayCardOpts }
   | { kind: 'respond'; accept: boolean; paymentCardIds: string[] }
-  | { kind: 'discard'; cardIds: string[] };
+  | { kind: 'discard'; cardIds: string[] }
+  | { kind: 'rearrange'; cardId: string; toColor: PropertyColor };
 
 export function intentFromAction(action: AIAction | null): TeacherIntent {
   if (!action || action.type === 'end-turn') return { kind: 'end-turn' };
@@ -69,6 +79,10 @@ export function intentFromResponse(response: AIResponse): TeacherIntent {
 
 export function intentFromDiscard(cardIds: string[]): TeacherIntent {
   return { kind: 'discard', cardIds: [...cardIds] };
+}
+
+export function intentFromRearrange(move: { cardId: string; toColor: PropertyColor }): TeacherIntent {
+  return { kind: 'rearrange', cardId: move.cardId, toColor: move.toColor };
 }
 
 /** DecisionPoint -> FeatureEncoder decisionInfo (mirrors DriverPolicyStrategy). */
@@ -145,7 +159,12 @@ export class ActionMapper {
       // A fresh turn-action point mid-macro means the previous macro committed
       // and the seat has a NEW decision — never re-match the old intent.
       if (steps > 0 && dp.kind === 'turn-action') {
-        return { ok: this.committed || intent.kind !== 'play-card', steps, adjusted: this.macroAdjusted };
+        const ok = (intent.kind === 'play-card' || intent.kind === 'rearrange')
+          ? this.committed
+          : true;
+        return ok
+          ? { ok: true, steps, adjusted: this.macroAdjusted }
+          : { ok: false, steps, adjusted: this.macroAdjusted, error: 'macro unwound before commit' };
       }
 
       const idx = this.match(dp, intent);
@@ -176,14 +195,80 @@ export class ActionMapper {
 
   private match(dp: DecisionPoint, intent: TeacherIntent): number {
     this.lastFailure = '';
+    if (intent.kind === 'rearrange') return this.matchRearrangeIntent(dp, intent);
     switch (dp.kind) {
       case 'turn-action': return this.matchTurnAction(dp, intent);
       case 'param': return this.matchParam(dp, intent);
       case 'payment': return this.matchPayment(dp, intent);
       case 'respond': return this.matchRespond(dp, intent);
       case 'discard': return this.matchDiscard(dp, intent);
-      case 'rearrange': return -1; // teachers never rearrange (AIAction cannot express it)
+      case 'rearrange': return -1; // handled via matchRearrangeIntent for rearrange intents
     }
+  }
+
+  /**
+   * Match a teacher rearrange move ({cardId, toColor}) against the driver's
+   * rearrange state machine: enter mode (31) at a turn-action point, wildcard
+   * slot (82+i) at a rearrange point, rearrange-color param (32+k) which
+   * commits engine.rearrange. Entry point depends on whether the driver is
+   * already in rearrange mode (subsequent moves in the same block).
+   */
+  private matchRearrangeIntent(
+    dp: DecisionPoint,
+    intent: { kind: 'rearrange'; cardId: string; toColor: PropertyColor },
+  ): number {
+    const state = this.engine.getState();
+    const me = state.players.find(p => p.id === this.myId);
+    if (!me) {
+      this.lastFailure = 'player not found';
+      return -1;
+    }
+
+    if (dp.kind === 'turn-action') {
+      if (dp.mask[IDX_ENTER_REARRANGE]) return IDX_ENTER_REARRANGE;
+      this.lastFailure = 'enter-rearrange masked (no wildcards on table?)';
+      return -1;
+    }
+
+    if (dp.kind === 'rearrange') {
+      const { wildcards } = rearrangeCandidates(me);
+      const i = wildcards.findIndex(w => w.card.id === intent.cardId);
+      if (i < 0) {
+        this.lastFailure = `wildcard ${intent.cardId} not among rearrangeable wildcards`;
+        return -1;
+      }
+      const idx = IDX_REARRANGE_SLOT_BASE + i;
+      if (!dp.mask[idx]) {
+        this.lastFailure = `rearrange slot ${i} masked`;
+        return -1;
+      }
+      return idx;
+    }
+
+    if (dp.kind === 'param' && dp.paramKind === 'rearrange-color') {
+      const w = tableWildcards(me).find(x => x.card.id === dp.activeCardId);
+      if (!w) {
+        this.lastFailure = `rearrange wildcard ${dp.activeCardId} no longer on table`;
+        return -1;
+      }
+      const pc = rearrangeColorCandidates(w.card, w.setColor);
+      const k = pc.findIndex(c => c.color === intent.toColor);
+      if (k < 0 || k >= MAX_PARAM_SLOTS) {
+        this.lastFailure = `color ${intent.toColor} not a valid rearrange target for ${w.card.name}`;
+        return -1;
+      }
+      const idx = IDX_PARAM_SLOT_BASE + k;
+      if (!dp.mask[idx]) {
+        this.lastFailure = `rearrange-color slot ${k} masked`;
+        return -1;
+      }
+      // chooseParam's rearrange-color branch commits engine.rearrange here.
+      this.committed = true;
+      return idx;
+    }
+
+    this.lastFailure = `unexpected ${dp.kind}${dp.paramKind ? `/${dp.paramKind}` : ''} during rearrange`;
+    return -1;
   }
 
   private matchTurnAction(dp: DecisionPoint, intent: TeacherIntent): number {
@@ -426,6 +511,8 @@ export class ActionMapper {
         const dp = this.driver.current();
         return !dp || dp.kind !== 'discard';
       }
+      case 'rearrange':
+        return this.committed; // set when the rearrange-color choose commits
     }
   }
 
@@ -445,13 +532,28 @@ export class ActionMapper {
     this.macroAdjusted = false;
   }
 
-  /** Cancel any open param chain (index 47) without recording the cancels. */
+  /** Cancel any open param chain (index 47) without recording the cancels.
+   *  Also unwinds rearrange state (cancel a pending rearrange-color, exit
+   *  rearrange mode via 81) so a failed macro never leaves the driver stuck. */
   private abortOpenChain(): void {
     for (let i = 0; i < MAX_PARAM_SLOTS + 2; i++) {
       const dp = this.driver.current();
       if (!dp || dp.kind !== 'param' || dp.activeCardId !== this.macroCardId) break;
       if (!dp.mask[IDX_PARAM_CANCEL]) break;
       this.driver.choose(IDX_PARAM_CANCEL);
+    }
+    for (let i = 0; i < 4; i++) {
+      const dp = this.driver.current();
+      if (!dp) break;
+      if (dp.kind === 'param' && dp.paramKind === 'rearrange-color' && dp.mask[IDX_PARAM_CANCEL]) {
+        this.driver.choose(IDX_PARAM_CANCEL);
+        continue;
+      }
+      if (dp.kind === 'rearrange' && dp.mask[IDX_REARRANGE_SKIP]) {
+        this.driver.choose(IDX_REARRANGE_SKIP);
+        continue;
+      }
+      break;
     }
     this.resetShadow();
   }

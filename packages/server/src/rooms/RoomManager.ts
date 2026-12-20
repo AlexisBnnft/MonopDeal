@@ -1,11 +1,15 @@
 import { v4 as uuid } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import type { RoomInfo, GameState, AnyCard, PropertyColor } from '@monopoly-deal/shared';
 import { GameEngine } from '../game/GameEngine.js';
 
-interface PlayerData {
+interface RoomPlayer {
   socketId: string;
   name: string;
   connected: boolean;
+  /** Token secret de réjoin, associé au joueur (survit au changement de socketId). */
+  playerToken: string;
+  /** true pour les joueurs bot (IA) — détecté à la jointure via le suffixe « (IA) ». */
   isBot: boolean;
 }
 
@@ -13,59 +17,71 @@ interface Room {
   id: string;
   name: string;
   hostId: string;
-  players: Map<string, PlayerData>;
+  players: Map<string, RoomPlayer>;
   maxPlayers: number;
   game: GameEngine | null;
 }
+
+export type RejoinResult =
+  | { ok: true; room: RoomInfo }
+  | { ok: false; reason: 'room_not_found' | 'player_not_found' | 'invalid_token' };
 
 class RoomManager {
   private rooms = new Map<string, Room>();
   private socketToRoom = new Map<string, string>();
 
-  createRoom(socketId: string, playerName: string, roomName: string): RoomInfo {
+  createRoom(socketId: string, playerName: string, roomName: string): { room: RoomInfo; playerToken: string } {
     const roomId = uuid().slice(0, 6).toUpperCase();
+    const playerToken = randomUUID();
 
     const room: Room = {
       id: roomId,
       name: roomName,
       hostId: socketId,
-      players: new Map([[socketId, { socketId, name: playerName, connected: true, isBot: false }]]),
+      players: new Map([[socketId, { socketId, name: playerName, connected: true, playerToken, isBot: false }]]),
       maxPlayers: 5,
       game: null,
     };
 
     this.rooms.set(roomId, room);
     this.socketToRoom.set(socketId, roomId);
-    return this.getRoomInfo(roomId)!;
+    return { room: this.getRoomInfo(roomId)!, playerToken };
   }
 
-  joinRoom(socketId: string, playerName: string, roomId: string): RoomInfo | null {
+  joinRoom(socketId: string, playerName: string, roomId: string): { room: RoomInfo; playerToken: string } | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
     if (room.players.size >= room.maxPlayers) return null;
     if (room.game) return null; // Can't join mid-game
 
+    const playerToken = randomUUID();
     const isBot = playerName.endsWith('(IA)');
-    room.players.set(socketId, { socketId, name: playerName, connected: true, isBot });
+    room.players.set(socketId, { socketId, name: playerName, connected: true, playerToken, isBot });
     this.socketToRoom.set(socketId, roomId);
-    return this.getRoomInfo(roomId)!;
+    return { room: this.getRoomInfo(roomId)!, playerToken };
   }
 
-  rejoinRoom(socketId: string, playerName: string, roomId: string): RoomInfo | null {
+  rejoinRoom(socketId: string, playerName: string, roomId: string, playerToken?: string): RejoinResult {
     const room = this.rooms.get(roomId);
-    if (!room) return null;
+    if (!room) return { ok: false, reason: 'room_not_found' };
 
-    // Find a disconnected player with the same name
+    // Find a disconnected player with the same name AND a matching token
     let oldSocketId: string | null = null;
+    let nameMatch = false;
     for (const [id, p] of room.players.entries()) {
       if (p.name === playerName && !p.connected) {
-        oldSocketId = id;
-        break;
+        nameMatch = true;
+        if (playerToken && p.playerToken === playerToken) {
+          oldSocketId = id;
+          break;
+        }
       }
     }
-    if (!oldSocketId) return null;
+    if (!oldSocketId) {
+      return { ok: false, reason: nameMatch ? 'invalid_token' : 'player_not_found' };
+    }
 
-    // Swap the old socket ID for the new one
+    // Swap the old socket ID for the new one (the token stays bound to the player)
     const playerData = room.players.get(oldSocketId)!;
     room.players.delete(oldSocketId);
     playerData.socketId = socketId;
@@ -86,10 +102,10 @@ class RoomManager {
       room.game.replacePlayerId(oldSocketId, socketId);
     }
 
-    return this.getRoomInfo(roomId)!;
+    return { ok: true, room: this.getRoomInfo(roomId)! };
   }
 
-  leaveRoom(socketId: string): { roomId: string; room: RoomInfo | null } | null {
+  leaveRoom(socketId: string, voluntary = false): { roomId: string; room: RoomInfo | null } | null {
     const roomId = this.socketToRoom.get(socketId);
     if (!roomId) return null;
 
@@ -111,6 +127,18 @@ class RoomManager {
     if (room.players.size === 0 || [...room.players.values()].every(p => !p.connected)) {
       this.rooms.delete(roomId);
       return { roomId, room: null };
+    }
+
+    // Partie contre l'IA : sur un départ VOLONTAIRE, si plus aucun humain ne
+    // reste connecté on supprime la room pour que le serveur nettoie les bots
+    // (sinon ils joueraient entre eux indéfiniment). Sur une simple déconnexion
+    // on conserve la room pour permettre le rejoin par token (reload page).
+    if (voluntary) {
+      const players = [...room.players.values()];
+      if (players.some(p => p.isBot) && !players.some(p => p.connected && !p.isBot)) {
+        this.rooms.delete(roomId);
+        return { roomId, room: null };
+      }
     }
 
     if (room.hostId === socketId) {
@@ -145,13 +173,18 @@ class RoomManager {
       })),
       maxPlayers: room.maxPlayers,
       phase: room.game
-        ? (room.game.getState().phase)
+        ? (room.game.getState(room.hostId).phase)
         : 'waiting',
     };
   }
 
   listRooms(): RoomInfo[] {
     return [...this.rooms.values()].map(r => this.getRoomInfo(r.id)!);
+  }
+
+  /** IDs des rooms ayant un jeu en cours (pour la boucle de timers). */
+  listGameRoomIds(): string[] {
+    return [...this.rooms.values()].filter(r => r.game !== null).map(r => r.id);
   }
 
   // ─── Game ───────────────────────────────────────────────────────────
@@ -161,7 +194,10 @@ class RoomManager {
     if (!room || room.players.size < 2) return null;
 
     const players = [...room.players.entries()].map(([id, p]) => ({ id, name: p.name }));
-    room.game = new GameEngine(players);
+    // Contre l'IA, le premier joueur est tiré au sort (sinon l'hôte, qui crée
+    // la room, commencerait toujours).
+    const hasBots = [...room.players.values()].some(p => p.isBot);
+    room.game = new GameEngine(players, { randomStart: hasBots });
     return room.game;
   }
 

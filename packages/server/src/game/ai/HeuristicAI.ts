@@ -96,6 +96,7 @@ function payableValue(p: Player): number {
       total += c.value;
     }
   }
+  for (const c of p.orphans) total += c.value;
   return total;
 }
 
@@ -570,6 +571,7 @@ export class HeuristicAI implements AIStrategy {
       }
     }
 
+    for (const c of me.orphans) cards.push({ id: c.id, value: c.value, harm: 5 });
 
     const totalPayable = cards.reduce((s, c) => s + c.value, 0);
     const need = Math.min(amount, totalPayable);
@@ -680,7 +682,7 @@ export class HeuristicAI implements AIStrategy {
       const c = s.cards.find(c => c.id === cardId);
       if (c) return c;
     }
-    return null;
+    return p.orphans.find(c => c.id === cardId) ?? null;
   }
 
   private findMyCard(me: Player, cardId: string | undefined): AnyCard | null {
@@ -693,7 +695,7 @@ export class HeuristicAI implements AIStrategy {
     const wc = { ...DECK_PROFILE.wcPerColor };
     const seen: AnyCard[] = [...this.discardPile, ...hand];
     for (const p of state.players) {
-      seen.push(...p.bank);
+      seen.push(...p.bank, ...p.orphans);
       for (const s of p.propertySets) seen.push(...s.cards);
     }
     for (const c of seen) {

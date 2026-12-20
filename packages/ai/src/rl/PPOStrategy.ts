@@ -1,7 +1,7 @@
 import type { GameState, AnyCard, PendingAction, Player, PropertyColor } from '@monopoly-deal/shared';
 import type { AIStrategy, AIAction, AIResponse } from '../../../server/src/game/ai/types.js';
 import { PPONetwork } from './PPONetwork.js';
-import { encodeState, type PaymentContext } from '../features/FeatureEncoder.js';
+import { encodeState, type PaymentContext } from './LegacyFeatureEncoder.js';
 import {
   enumeratePlayActions, enumerateResponseActions, enumerateDiscardActions,
   enumeratePaymentActions, enumerateRearrangeActions, buildPayableCardPool,

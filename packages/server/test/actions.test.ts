@@ -41,22 +41,21 @@ describe('Sly Deal (GAME_RULES §7.6)', () => {
     expect(g.sets('p1').find(s => s.color === 'red')?.cards.map(c => c.id)).toContain(wc.id);
   });
 
-  it('rejects stealing from complete sets, house/hotel cards, and validates parameters', () => {
+  it('rejects stealing from complete sets and non-property cards, and validates parameters', () => {
     const g = newGame(2);
     const green = [prop('green'), prop('green'), prop('green')]; // complete
-    const house = act('house', 3);
+    const strayRent = rentFor('red'); // non-stealable card type inside a set
     g.setProperties('p2', [
       setOf('green', green),
-      // Incomplete blue set (1/2) with an orphaned house on it
-      setOf('blue', [prop('blue'), house]),
+      setOf('red', [prop('red'), strayRent]), // incomplete, but rent is not stealable
     ]);
     const sly = act('sly_deal', 3);
     g.setHand('p1', [sly]);
     expect(g.engine.playCard('p1', sly.id, { targetPlayerId: 'p2', targetCardId: green[0].id })).toEqual({
       error: "Can't steal from a complete set",
     });
-    expect(g.engine.playCard('p1', sly.id, { targetPlayerId: 'p2', targetCardId: house.id })).toEqual({
-      error: 'Can only steal property cards',
+    expect(g.engine.playCard('p1', sly.id, { targetPlayerId: 'p2', targetCardId: strayRent.id })).toEqual({
+      error: 'Can only steal property cards or orphaned houses/hotels',
     });
     expect(g.engine.playCard('p1', sly.id, {})).toEqual({
       error: 'Must select target player and card',
@@ -65,6 +64,35 @@ describe('Sly Deal (GAME_RULES §7.6)', () => {
       error: 'Card not found in target properties',
     });
     expect(g.state().actionsRemaining).toBe(3); // rejections consume nothing
+  });
+
+  it('steals house/hotel cards from incomplete sets and orphan piles (rule 7.14)', () => {
+    const g = newGame(2);
+    const house = act('house', 3);
+    const hotel = act('hotel', 4);
+    g.setProperties('p2', [
+      // Incomplete blue set (1/2) with a house still on it — stealable (rule 7.14)
+      setOf('blue', [prop('blue'), house]),
+    ]);
+    g.setOrphans('p2', [hotel]); // orphaned hotel on the table — stealable individually
+    const sly1 = act('sly_deal', 3);
+    const sly2 = act('sly_deal', 3);
+    g.setHand('p1', [sly1, sly2]);
+
+    // House inside an incomplete set
+    expect(g.engine.playCard('p1', sly1.id, { targetPlayerId: 'p2', targetCardId: house.id })).toEqual({});
+    expect(g.state().pendingAction?.type).toBe('sly_deal');
+    expect(g.engine.respond('p2', true)).toEqual({});
+    // Rule 8.4: a stolen house/hotel lands in the thief's ORPHAN pile, not in a set
+    expect(g.orphans('p1').map(c => c.id)).toContain(house.id);
+    expect(g.sets('p2').find(s => s.color === 'blue')?.cards.map(c => c.id)).not.toContain(house.id);
+
+    // Orphaned hotel on the table
+    expect(g.engine.playCard('p1', sly2.id, { targetPlayerId: 'p2', targetCardId: hotel.id })).toEqual({});
+    expect(g.engine.respond('p2', true)).toEqual({});
+    expect(g.orphans('p2').map(c => c.id)).not.toContain(hotel.id);
+    expect(g.orphans('p1').map(c => c.id)).toContain(hotel.id);
+    expect(g.state().actionsRemaining).toBe(1); // 3 - 2 successful steals
   });
 });
 
@@ -127,18 +155,28 @@ describe('Deal Breaker (GAME_RULES §7.10)', () => {
     expect(stolen.cards.map(c => c.id)).toEqual(green.map(c => c.id));
   });
 
-  it('rejects targeting a set that is not complete', () => {
+  it('wastes the card when the target has no complete set of that color (rule 7.10)', () => {
     const g = newGame(2);
     g.setProperties('p2', [setOf('green', [prop('green'), prop('green')])]); // 2/3
     const db = act('deal_breaker', 5);
-    g.setHand('p1', [db]);
-    expect(g.engine.playCard('p1', db.id, { targetPlayerId: 'p2', targetSetColor: 'green' })).toEqual({
-      error: 'Target has no complete set of that color',
-    });
-    expect(g.engine.playCard('p1', db.id, { targetPlayerId: 'p2' })).toEqual({
+    const db2 = act('deal_breaker', 5);
+    g.setHand('p1', [db, db2]);
+    // Rule 7.10: the card is played anyway (hand -> discard, action spent),
+    // but with no complete target set it is wasted — no error, no pendingAction.
+    expect(g.engine.playCard('p1', db.id, { targetPlayerId: 'p2', targetSetColor: 'green' })).toEqual({});
+    expect(g.state().pendingAction).toBeNull();
+    expect(g.state().actionsRemaining).toBe(2);
+    expect(g.hand('p1').map(c => c.id)).not.toContain(db.id);
+    expect(g.engine.getFullDiscardPile().map(c => c.id)).toContain(db.id);
+    expect(g.state().lastAction).toContain('gâché');
+    // Nothing was stolen
+    expect(g.sets('p2')).toHaveLength(1);
+    expect(g.sets('p1')).toHaveLength(0);
+    // Missing parameters are still rejected (and consume nothing)
+    expect(g.engine.playCard('p1', db2.id, { targetPlayerId: 'p2' })).toEqual({
       error: 'Must select target player and set color',
     });
-    expect(g.state().actionsRemaining).toBe(3);
+    expect(g.state().actionsRemaining).toBe(2);
   });
 });
 

@@ -3,7 +3,7 @@ import type { AIStrategy } from '../../../server/src/game/ai/types.js';
 import { PPONetwork } from './PPONetwork.js';
 import { PPOStrategy } from './PPOStrategy.js';
 import { buildPayableCardPool } from './ActionSpace.js';
-import { FEATURE_SIZE } from '../features/FeatureEncoder.js';
+import { FEATURE_SIZE } from './LegacyFeatureEncoder.js';
 import { MAX_ACTIONS } from './ActionSpace.js';
 
 export interface PPOConfig {

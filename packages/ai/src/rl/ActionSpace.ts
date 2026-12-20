@@ -334,6 +334,13 @@ export function enumerateRearrangeActions(me: Player): ActionCandidate[] {
 
 export function buildPayableCardPool(me: Player): AnyCard[] {
   const bankCards = [...me.bank].sort((a, b) => a.value - b.value);
+  // Rule 8.1: orphans (posed houses/hotels) are payable. They sit in their own
+  // value-sorted group right after the bank — paying with an orphan breaks no
+  // set, so it is preferred over property cards. Multicolor wildcards excluded
+  // (rule 7.4), mirroring the bank/property handling.
+  const orphanCards = (me.orphans ?? [])
+    .filter(c => !(c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all'))
+    .sort((a, b) => a.value - b.value);
   const nonCompletePropCards: AnyCard[] = [];
   const completePropCards: AnyCard[] = [];
   for (const set of me.propertySets) {
@@ -346,7 +353,7 @@ export function buildPayableCardPool(me: Player): AnyCard[] {
   }
   nonCompletePropCards.sort((a, b) => a.value - b.value);
   completePropCards.sort((a, b) => a.value - b.value);
-  return [...bankCards, ...nonCompletePropCards, ...completePropCards];
+  return [...bankCards, ...orphanCards, ...nonCompletePropCards, ...completePropCards];
 }
 
 export function enumeratePaymentActions(

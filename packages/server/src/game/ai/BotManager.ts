@@ -51,6 +51,13 @@ class BotManager {
   hasBotsInRoom(roomId: string): boolean {
     return this.bots.has(roomId);
   }
+
+  /** Socket ids of the bots in a room — they receive the full (unfiltered) game state. */
+  getBotSocketIds(roomId: string): string[] {
+    return (this.bots.get(roomId) ?? [])
+      .map(b => b.socketId)
+      .filter((id): id is string => id !== undefined);
+  }
 }
 
 export const botManager = new BotManager();

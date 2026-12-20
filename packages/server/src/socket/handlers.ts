@@ -6,6 +6,9 @@ import { botManager } from '../game/ai/BotManager.js';
 type IO = Server<ClientEvents, ServerEvents>;
 type TypedSocket = Socket<ClientEvents, ServerEvents>;
 
+// Dernier `lastAction` émis par room, pour ne pas réémettre les notifications en double.
+const lastNotifiedAction = new Map<string, string | undefined>();
+
 export function registerHandlers(io: IO, socket: TypedSocket) {
   // ─── Room Events ────────────────────────────────────────────────────
 
@@ -14,16 +17,20 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
   });
 
   socket.on('room:create', ({ playerName, roomName }) => {
-    const room = roomManager.createRoom(socket.id, playerName, roomName);
+    const { room, playerToken } = roomManager.createRoom(socket.id, playerName, roomName);
     socket.join(room.id);
     socket.emit('room:created', room);
-    io.emit('rooms:list', roomManager.listRooms());
+    // Token secret envoyé uniquement au socket concerné
+    socket.emit('room:token', { roomId: room.id, playerToken });
+    broadcastRoomsList(io, socket.id);
   });
 
   socket.on('room:create-ai', async ({ playerName, roomName, botCount, difficulty, fast }) => {
-    const room = roomManager.createRoom(socket.id, playerName, roomName);
+    const { room, playerToken } = roomManager.createRoom(socket.id, playerName, roomName);
     socket.join(room.id);
     socket.emit('room:created', room);
+    // Token secret envoyé uniquement au socket concerné
+    socket.emit('room:token', { roomId: room.id, playerToken });
 
     const addr = (io as any).httpServer?.address?.();
     const port = typeof addr === 'object' && addr ? addr.port : 3003;
@@ -49,31 +56,35 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
       console.error('[room:create-ai] Failed to spawn bots:', err);
       socket.emit('error', 'Failed to create AI game');
     }
-    io.emit('rooms:list', roomManager.listRooms());
+    broadcastRoomsList(io, socket.id);
   });
 
   socket.on('room:join', ({ playerName, roomId }) => {
-    const room = roomManager.joinRoom(socket.id, playerName, roomId);
-    if (!room) {
+    const result = roomManager.joinRoom(socket.id, playerName, roomId);
+    if (!result) {
       socket.emit('error', 'Cannot join room');
       return;
     }
+    const { room, playerToken } = result;
     socket.join(room.id);
     socket.emit('room:joined', room);
+    // Token secret envoyé uniquement au socket concerné
+    socket.emit('room:token', { roomId: room.id, playerToken });
     io.to(room.id).emit('room:updated', room);
-    io.emit('rooms:list', roomManager.listRooms());
+    broadcastRoomsList(io, socket.id);
   });
 
-  socket.on('room:rejoin', ({ playerName, roomId }) => {
-    const room = roomManager.rejoinRoom(socket.id, playerName, roomId);
-    if (!room) {
-      socket.emit('error', 'Cannot rejoin room');
+  socket.on('room:rejoin', ({ playerName, roomId, playerToken }) => {
+    const result = roomManager.rejoinRoom(socket.id, playerName, roomId, playerToken);
+    if (!result.ok) {
+      socket.emit('error', result.reason === 'invalid_token' ? 'Invalid rejoin token' : 'Cannot rejoin room');
       return;
     }
+    const room = result.room;
     socket.join(room.id);
     socket.emit('room:rejoined', room);
     io.to(room.id).emit('room:updated', room);
-    io.emit('rooms:list', roomManager.listRooms());
+    broadcastRoomsList(io, socket.id);
 
     // If game is in progress, send them the current state
     const game = roomManager.getGame(roomId);
@@ -82,7 +93,7 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
     }
   });
 
-  socket.on('room:leave', () => handleLeave(io, socket));
+  socket.on('room:leave', () => handleLeave(io, socket, true));
 
   // ─── Game Events ────────────────────────────────────────────────────
 
@@ -103,7 +114,7 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
 
     broadcastState(io, roomId);
     io.to(roomId).emit('room:updated', roomManager.getRoomInfo(roomId)!);
-    io.emit('rooms:list', roomManager.listRooms());
+    broadcastRoomsList(io, socket.id);
   });
 
   socket.on('game:draw', () => {
@@ -237,11 +248,11 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
 
   // ─── Disconnect ─────────────────────────────────────────────────────
 
-  socket.on('disconnect', () => handleLeave(io, socket));
+  socket.on('disconnect', () => handleLeave(io, socket, false));
 }
 
-function handleLeave(io: IO, socket: TypedSocket) {
-  const result = roomManager.leaveRoom(socket.id);
+function handleLeave(io: IO, socket: TypedSocket, voluntary: boolean) {
+  const result = roomManager.leaveRoom(socket.id, voluntary);
   if (!result) return;
 
   socket.leave(result.roomId);
@@ -249,31 +260,74 @@ function handleLeave(io: IO, socket: TypedSocket) {
 
   if (result.room) {
     io.to(result.roomId).emit('room:updated', result.room);
-    const game = roomManager.getGame(result.roomId);
-    if (game) broadcastState(io, result.roomId);
   } else {
+    // Room supprimée : on nettoie le dédoublonnage de notifications et les bots
+    lastNotifiedAction.delete(result.roomId);
     botManager.cleanupRoom(result.roomId);
   }
-  io.emit('rooms:list', roomManager.listRooms());
+
+  // Câblage déconnexion : le moteur gère les conséquences (timeout, forfait…)
+  const game = roomManager.getGame(result.roomId);
+  if (game) {
+    game.handlePlayerDisconnect(socket.id);
+    // Broadcast systématique : propage le flag connected même sans résolution
+    broadcastState(io, result.roomId);
+  }
+
+  broadcastRoomsList(io, socket.id);
 }
 
-function broadcastState(io: IO, roomId: string) {
+/**
+ * Émet 'rooms:list' uniquement aux sockets dans le lobby (aucune room)
+ * et au socket demandeur, plus à tous les clients connectés.
+ */
+function broadcastRoomsList(io: IO, requesterId?: string) {
+  const rooms = roomManager.listRooms();
+  for (const [id, s] of io.sockets.sockets) {
+    if (id === requesterId || !roomManager.getRoomIdForSocket(id)) {
+      s.emit('rooms:list', rooms);
+    }
+  }
+}
+
+/**
+ * Émet à CHAQUE socket de la room son état personnalisé (confidentialité
+ * de la banque) ainsi que sa main, et déduplique les notifications.
+ */
+export function broadcastState(io: IO, roomId: string) {
   const game = roomManager.getGame(roomId);
   if (!game) return;
 
-  const state = game.getState();
-
-  // Send hands BEFORE state so that when game:state triggers client-side
-  // logic (bot onStateUpdate, RL env decision check), the hand is current.
-  for (const player of state.players) {
-    const hand = game.getHand(player.id);
-    const playerSocket = io.sockets.sockets.get(player.id);
-    playerSocket?.emit('game:hand', hand);
+  const socketIds = io.sockets.adapter.rooms.get(roomId);
+  if (socketIds) {
+    // Send hands BEFORE state so that when game:state triggers client-side
+    // logic (bot onStateUpdate, RL env decision check), the hand is current.
+    for (const socketId of socketIds) {
+      const playerSocket = io.sockets.sockets.get(socketId);
+      if (!playerSocket) continue;
+      playerSocket.emit('game:hand', game.getHand(socketId));
+    }
+    // État personnalisé par socket (confidentialité de la banque, règle 6.1).
+    // Les bots sont des clients de confiance spawnés par le serveur : ils reçoivent
+    // l'état complet, comme celui sur lequel les stratégies (dont le modèle PPO) ont été entraînées.
+    const botSocketIds = new Set(botManager.getBotSocketIds(roomId));
+    for (const socketId of socketIds) {
+      const playerSocket = io.sockets.sockets.get(socketId);
+      if (!playerSocket) continue;
+      playerSocket.emit('game:state', botSocketIds.has(socketId) ? game.getState() : game.getState(socketId));
+    }
   }
 
-  io.to(roomId).emit('game:state', state);
-
-  if (state.lastAction) {
-    io.to(roomId).emit('game:notification', state.lastAction);
+  // Notification : uniquement si lastAction a changé depuis la dernière émission
+  const room = roomManager.getRoom(roomId);
+  const refViewerId = room?.hostId;
+  if (refViewerId) {
+    const lastAction = game.getState(refViewerId).lastAction;
+    if (lastAction !== lastNotifiedAction.get(roomId)) {
+      lastNotifiedAction.set(roomId, lastAction);
+      if (lastAction) {
+        io.to(roomId).emit('game:notification', lastAction);
+      }
+    }
   }
 }

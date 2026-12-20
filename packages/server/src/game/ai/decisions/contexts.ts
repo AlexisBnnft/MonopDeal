@@ -293,9 +293,10 @@ export function respondCandidates(hand: AnyCard[], isJsnCounter: boolean): Decis
 }
 
 // ─── Payment pool (spec section 2.2) ───────────────────────────────────────
-// Bank cards + table cards, excluding multicolor wildcards (the engine
-// rejects those for payment and excludes them from total value). Sort: type
-// order money/property/wildcard/action/rent, then value, then id.
+// Bank cards + table cards + orphan pile (posed houses/hotels are payable,
+// rule 8.1), excluding multicolor wildcards (the engine rejects those for
+// payment and excludes them from total value). Sort: type order
+// money/property/wildcard/action/rent, then value, then id.
 
 const POOL_TYPE_ORDER: Record<string, number> = {
   money: 0, property: 1, property_wildcard: 2, action: 3, rent: 4,
@@ -308,6 +309,12 @@ export function payablePool(me: Player): AnyCard[] {
       if (c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all') continue;
       cards.push(c);
     }
+  }
+  // Rule 8.1: orphans (posed houses/hotels) are payable candidates, same
+  // multicolor-wildcard exclusion as bank/property cards (rule 7.4).
+  for (const c of me.orphans ?? []) {
+    if (c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all') continue;
+    cards.push(c);
   }
   cards.sort((a, b) =>
     (POOL_TYPE_ORDER[a.type] ?? 5) - (POOL_TYPE_ORDER[b.type] ?? 5) ||

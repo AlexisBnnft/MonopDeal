@@ -5,7 +5,7 @@ import { cpus } from 'node:os';
 import { PPONetwork, type PPONetworkWeights, type PPOFullState } from './rl/PPONetwork.js';
 import { PPOStrategy } from './rl/PPOStrategy.js';
 import { PPOTrainer, DEFAULT_PPO_CONFIG, type CollectedData, type PackedTransitions, type GameResult } from './rl/PPOTrainer.js';
-import { FEATURE_SIZE } from './features/FeatureEncoder.js';
+import { FEATURE_SIZE } from './rl/LegacyFeatureEncoder.js';
 import { MAX_ACTIONS } from './rl/ActionSpace.js';
 import { EloArena } from './EloArena.js';
 import { EloTracker, type EloSnapshot } from './EloTracker.js';

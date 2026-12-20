@@ -34,16 +34,16 @@ export const RENT_VALUES: Record<PropertyColor, number[]> = {
 
 // Display colors for UI
 export const COLOR_HEX: Record<PropertyColor, string> = {
-  brown:      '#8B4513',
-  blue:       '#0000CD',
-  green:      '#228B22',
-  light_blue: '#87CEEB',
-  orange:     '#FF8C00',
-  pink:       '#FF69B4',
-  railroad:   '#333333',
-  red:        '#DC143C',
-  yellow:     '#FFD700',
-  utility:    '#90EE90',
+  brown:      '#8a4b2a',
+  blue:       '#1f4fa3',
+  green:      '#1e9b52',
+  light_blue: '#a8daf4',
+  orange:     '#f58a1f',
+  pink:       '#d6398f',
+  railroad:   '#222222',
+  red:        '#e0242b',
+  yellow:     '#fde23b',
+  utility:    '#bfe3c0',
 };
 
 // French color names (for UI display)
@@ -129,6 +129,8 @@ export type AnyCard = MoneyCard | PropertyCard | WildcardCard | ActionCard | Ren
 // ─── Player ───────────────────────────────────────────────────────────────────
 
 export interface PropertySet {
+  /** Identifiant stable du set pendant toute la partie (ordre d'affichage client, keys React). */
+  id: string;
   color: PropertyColor;
   cards: AnyCard[]; // property + wildcards + orphaned house/hotel
   hasHouse: boolean;
@@ -140,7 +142,12 @@ export interface Player {
   id: string;
   name: string;
   handCount: number;
+  /** Contenu de la banque : plein pour le joueur concerné, vide pour les autres (confidentialité, règle 6.1). Utiliser bankTotal/bankCount pour l'affichage adverse. */
   bank: AnyCard[];
+  bankTotal: number;
+  bankCount: number;
+  /** Maisons/Hôtels orphelins posés devant le joueur (règle 8.4). */
+  orphans: AnyCard[];
   propertySets: PropertySet[];
   connected: boolean;
 }
@@ -176,10 +183,14 @@ export interface GameState {
   actionsRemaining: number;
   turnPhase: TurnPhase;
   drawPileCount: number;
+  /** Nombre total de cartes dans la défausse (discardPile ne contient que les 3 dernières). */
+  discardPileCount: number;
   discardPile: AnyCard[];
   phase: GamePhase;
   winnerId?: string;
   turnNumber: number;
+  /** Epoch ms de la deadline du timer en cours (tour ou réponse à une action), null si pas de timer. */
+  turnEndsAt: number | null;
   pendingAction: PendingAction | null;
   lastAction?: string;
 }
@@ -222,7 +233,7 @@ export const REACTION_EMOJIS = ['😂', '💀', '🔥', '😤', '🤡', '👑', 
 export interface ClientEvents {
   'room:create': (data: { playerName: string; roomName: string }) => void;
   'room:join': (data: { playerName: string; roomId: string }) => void;
-  'room:rejoin': (data: { playerName: string; roomId: string }) => void;
+  'room:rejoin': (data: { playerName: string; roomId: string; playerToken?: string }) => void;
   'room:leave': () => void;
   'game:start': () => void;
   'game:draw': () => void;
@@ -258,6 +269,8 @@ export interface ServerEvents {
   'room:rejoined': (room: RoomInfo) => void;
   'room:updated': (room: RoomInfo) => void;
   'room:left': () => void;
+  /** Token secret de réjoin, envoyé uniquement au socket concerné. */
+  'room:token': (data: { roomId: string; playerToken: string }) => void;
   'rooms:list': (rooms: RoomInfo[]) => void;
   'game:state': (state: GameState) => void;
   'game:hand': (hand: AnyCard[]) => void;

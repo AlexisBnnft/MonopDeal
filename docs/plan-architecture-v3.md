@@ -1,9 +1,62 @@
 # Plan — Architecture v3 « candidate-centric » pour dépasser HeuristicAI
 
 > Document de proposition. Statut : **proposé, non implémenté**. Décision en attente
-> (incrémentale d'abord ou candidate-centric direct). Rédigé le 2026-12-20 après la
-> campagne de mesure seedée (voir `monopdeal-campaign-state.md` dans le scratchpad
-> de session pour l'historique chiffré complet).
+> (incrémentale d'abord ou candidate-centric direct). Rédigé le 2026-12-20.
+> Le contexte complet de la campagne est en section 0 ; l'historique chiffré
+> détaillé vit aussi dans le scratchpad de session `monopdeal-campaign-state.md`
+> et dans les `run-meta.json` / `train-log.txt` de chaque run sous
+> `packages/python-rl/data/checkpoints/`.
+
+---
+
+## 0. Contexte de la campagne (pourquoi ce plan existe)
+
+**Objectif.** Construire une policy RL qui **dépasse le bot heuristique de
+l'utilisateur** (« HeuristicAI amélioré » : card counting, JSN basé sur la
+menace, paiements harm-aware, mode infos publiques `W_FAIR_INFO`), mesuré en
+arena **seedée** (`--seed 42`, 300 parties par format 2/3/4 joueurs).
+
+**Ce qui a été essayé et mesuré** (tous sous la barre, détails dans les
+`run-meta.json` de chaque run) :
+
+| Levier | Résultat (pooled 2/3/4j vs bot amélioré) |
+|---|---|
+| Bursts PPO 49k steps ×6 depuis le champion | régression ou tie (19.9–21.1 %) |
+| Mix adversaires 30 % / 60 % / 100 % HeuristicAI | pas de gain |
+| Reward win-dominant (win +3, shaping ÷3) | tie avec champion (scale-5) |
+| Self-play 300k steps avec ligue | 19.6 % (pas de gain) |
+| Scale 10M steps, gamma=1.0, init ancien champion | **tie champion : 21.7 % vs 21.8 %** |
+| Scale multi-joueurs 2/3/4 | **diverge** (trunc=0.89, stalls 3p/4j) — tuée auto |
+| BC depuis le teacher amélioré | 14.8 % pooled, ~10 % de troncations (cycles argmax) |
+| DAgger itératif r1→r5 (élève labellisé par le teacher) | 16.6 → 18.1 % pooled, val acc 74.8→83.2 %, cycles 6 %→0 % |
+| PPO « Phase C » depuis init DAgger | 19.1 % (r4) / 17.0 % (r5) — PPO ajoute ~+1pp sur init DAgger |
+| Fix encodeur démos (discard pile) | bug réel corrigé (`ba2d40d`) mais **pas le plafond** |
+| Débit : binaire, rollout parallèle, 12 workers, Rust | plafond matériel M5 ~1500 steps/s (4 P-cores) ; Rust écarté (semaines de double maintenance) |
+
+**Root causes trouvées et corrigées (commits)** : gamma 0.99→1.0 qui discountait
+les pertes terminales et enseignait le stall (`dd67d04`) ; bruit de mesure ±10pp
+→ arena seedée appariée (`1769384`) ; export du mauvais checkpoint → bar wr
+(`8391f0c`) ; skew d'encodage des démos (`ba2d40d`) ; reward qui farm le shaping
+(`a8981fd`). Outils ajoutés : eval 2/3/4j, filtres arena, `--save-eval-checkpoints`,
+`--mix-player-counts`, cap d'itérations scalé par joueur, protocole stdio binaire,
+recorder DAgger + `scripts/dagger-cycle.sh`.
+
+**État au moment de la rédaction de ce plan :**
+- **Champion** : `packages/ai/data/ppo-champion.json` = burst6 `ckpt_step24576`,
+  **35.3 % 2j / 15.7 % 3j / 14.3 % 4j / 21.8 % pooled** (seedé) — voir
+  `packages/ai/data/champion-stats.json`.
+- **Scale-6 en cours** (lancé 21:29 UTC, fin ~23:30 UTC) : 10M steps depuis
+  l'init de la lignée DAgger (Phase C 1, 19.1 % pooled) + gamma=1.0 + self-play
+  0.5 + ancre 100 % bot — combo jamais testé. Verdict automatique à la fin
+  (arena seedée + checkpoint shopping + promotion si > 21.8 % pooled).
+- **Boucle de bursts autonome** : en pause (plateau 5/5 sur bursts 8–12,
+  pooled 19.9–21.1 %).
+- **Productisation** : le bot amélioré est jouable dans le lobby du repo de jeu
+  en difficulté **« Expert »** (http://localhost:5173) — câblage dans 3 fichiers
+  non commités (WIP d'une autre session dans le même arbre).
+- **Blocages restants** : représentation (section 1), capacité du modèle,
+  divergence du training multi-joueurs (root cause à diagnostiquer), apport
+  faible de PPO en petits bursts.
 
 ---
 

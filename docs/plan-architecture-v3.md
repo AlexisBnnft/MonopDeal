@@ -1,0 +1,173 @@
+# Plan — Architecture v3 « candidate-centric » pour dépasser HeuristicAI
+
+> Document de proposition. Statut : **proposé, non implémenté**. Décision en attente
+> (incrémentale d'abord ou candidate-centric direct). Rédigé le 2026-12-20 après la
+> campagne de mesure seedée (voir `monopdeal-campaign-state.md` dans le scratchpad
+> de session pour l'historique chiffré complet).
+
+---
+
+## 1. Diagnostic : pourquoi l'architecture actuelle plafonne
+
+Mesures seedées fiables (arena `--seed 42`, 300 parties/format, vs HeuristicAI
+amélioré) après 8 leviers testés (bursts PPO, mixes 30/60/100 %, reward
+win-dominant, self-play 300k puis 10M steps, BC teacher, fix encodeur,
+checkpoint shopping) :
+
+| Policy | 2j | 3j | 4j | pooled |
+|---|---|---|---|---|
+| Champion (lignée PPO) | 35.3 % | 15.7 % | 14.3 % | 21.8 % |
+| Phase C (PPO ← DAgger-r4) | 31.7 % | 14.0 % | 11.7 % | 19.1 % |
+| DAgger r1–r5 (BC itératif) | 28–31 % | 9.7–13 % | 8.7–12.7 % | 16.6–18.1 % |
+| BC seul | 24.0 % | 10.3 % | 6.3 % | 13.6 % |
+
+Le plafonnement à ~35 % 2j **même à 10M steps** (scale-5 : tie avec le champion,
+pas de dépassement) indique que la **classe de policy** plafonne, pas seulement
+l'entraînement. Trois limites structurelles de l'architecture actuelle
+(`FeatureEncoder` 288 features + `InferNetwork` ln-resmlp v1 + 128 logits globaux) :
+
+1. **Indices d'action globaux arbitraires (0–127).** Le réseau doit deviner
+   « l'index k = quelle carte » depuis des features agrégées. Aucune sémantique
+   par action.
+2. **Cartes écrasées en buckets.** La banque propre = total + count ; les banques
+   adverses = total uniquement. **Aveugle aux dénominations au moment de payer**
+   alors que l'overpayment est un cadeau direct à l'adversaire
+   (`processPayment` transfère les cartes en totalité, pas de monnaie).
+   C'est le blocage n°1 mesuré (question utilisateur sur le mix de banque).
+3. **Pas de modélisation relationnelle.** Card counting et menaces sont des
+   features handmade figées ; pas d'attention sur les cartes/adversaires, donc
+   pas de ciblage/kingmaking apprenable — cohérent avec la chute
+   35 % → 15 % → 14 % entre formats 2j/3j/4j.
+
+Blocages **déjà levés** (ne pas retravailler) : divergence stall (gamma 0.99→1.0,
+commit `dd67d04`), bruit de mesure (arena seedée, `1769384`), export du mauvais
+checkpoint (bar wr, `8391f0c`), skew d'encodage des démos (`ba2d40d`), reward
+qui farm le shaping (win ×3 / shaping ÷3, `a8981fd`), débit (plafond matériel
+M5 ~1500 steps/s atteint ; Rust écarté).
+
+---
+
+## 2. Architecture proposée : scoring par candidates avec embeddings d'entités
+
+### 2.1 Principe
+
+Au lieu de scorer 128 indices globaux abstraits, on **énumère les actions
+candidates valides** au point de décision courant (le driver les énumère déjà
+pour construire le mask — `contexts.ts` : `paramCandidates`, `payablePool`,
+`sortHand`, utilisés aussi par `ActionMapper`) et on **score chaque candidate
+avec ses propres features sémantiques** via un réseau partagé.
+
+```
+cartes visibles (main, table, banques, discard)
+        │  embedding d'entité par carte (32d)
+        ▼
+  attention / pooling permutation-invariant ──► vecteur « tableau » (64d)
+                                                       │
+contexte de jeu (phase, montants, tours, sets) ────────┼──► vecteur contexte (64d)
+contexte par adversaire (bankTotal, sets, menace) ─────┤         │
+                                                       ▼
+chaque candidate valide ──► embedding candidate (48d) ──► MLP scorer partagé
+ (carte jouée / cible /           (type d'action, carte cible,                  │
+  montant / carte payée)           couleur cible, valeur, denom,                  │
+                                   location, contexte de set)                     │
+                                                       ▼
+                                          1 logit par candidate → softmax masqué
+                                          → argmax → index primitif (0..127)
+```
+
+### 2.2 Spécification des embeddings
+
+**Embedding carte (32d)** — par carte visible :
+- type one-hot (5) : property / wildcard / action / rent / money
+- couleur one-hot (11) + flags wildcard (multicolor, currentColor)
+- valeur normalisée (1) + dénomination one-hot money (7 : 1/2/3/4/5/10 M)
+- location one-hot (4) : main / table (set) / banque / discard
+- contexte de set (3) : taille du set, set complet ?, maison/hôtel
+
+**Vecteur contexte (64d)** :
+- phase one-hot (4), actionsRemaining, turnNumber, playerCount
+- pending action : type one-hot (7), amountOwed, amountPaidSoFar, source
+- mes sets : progression par couleur (11), complets (1), orphelins
+- **par adversaire (×3 slots)** : bankTotal, bankCount, **max billet**,
+  nb billets ≥ 5M, sets complets, progression max, handCount, menace
+  (sets à 1 carte de complétion)
+- tableau agrégé (64d) issu de l'attention sur les embeddings cartes
+
+**Embedding candidate (48d)** :
+- type d'action one-hot (play / end-turn / respond-accept / respond-decline /
+  pay-card / discard / rearrange-enter / rearrange-move / rearrange-skip / param)
+- embedding de la carte cible (32d, réutilisé)
+- couleur cible one-hot (11) + montant (1) + flags (DTR, JSN, house/hotel)
+- pour les candidates de paiement : **valeur de la carte payée (1)**,
+  **overpayment résultant = value − montant restant (1)** ← répare le blocage n°1
+
+**Scorer** : MLP partagé `concat(candidate 48d, contexte 64d) → 3×256 ReLU → 1 logit`.
+Softmax sur les candidates valides (mask) → argmax → index primitif.
+
+### 2.3 Point clé : PPO reste inchangé
+
+Les logits par candidate sont **scatterés dans un vecteur 128-d** (logit de
+l'index primitif correspondant, −inf ailleurs via le mask). PPO, GAE, la loss
+clippée, l'update et le sampling restent **strictement identiques** — seule la
+fonction `policy(obs, mask) → logits` change de internals. Le format de poids
+passe en v3 (architecture candidate-centric), `load_v2_weights` gère les deux.
+
+---
+
+## 3. Plan de migration
+
+### Phase 0 — Incrémentale (recommandée en premier, 2–3 h)
+Tester l'hypothèse « la représentation est le blocage n°1 » sans tout réécrire :
+- Ajouter ~25 features à `FeatureEncoder` : banque propre **par dénomination**
+  (7), top-3 billets propres (3), par adversaire **max billet** + **nb billets
+  ≥ 5M** (2×3), « overpayment minimal réalisable » (greedy sur les dénoms,
+  1), « paiement exact possible depuis la banque » (1), valeur min/max/moyenne
+  des candidates de paiement (3), idem respond (3).
+- Élargir `InferNetwork` (hidden 256 → 512, +1 bloc résiduel) → arch v2.1.
+- **Invalide les poids** : ré-enregistrer les démos (2 min) + BC (6 s) +
+  éval seedée. Si pooled DAgger+PPO monte nettement au-dessus de 19–21 %,
+  l'hypothèse représentation est confirmée et on passe en Phase 1.
+
+### Phase 1 — Candidate-centric complet (1–2 jours)
+1. `FeatureEncoder` v3 : embeddings d'entités + contexte (section 2.2).
+2. Nouveau format de démos « ragged » : par step, matrice de features
+   candidates + offsets (le recorder énumère les candidates via les mêmes
+   énumérateurs que le driver). `record.ts` / `record-dagger.ts` mis à jour.
+3. `pretrain.py` : loss cross-entropy sur candidates (au lieu de softmax 128).
+4. `InferNetwork` v3 + `export_weights.py` v3 + `load_weights.py` (rétro-
+   compatible v2 pour relire le champion actuel comme baseline).
+5. Worker `episode.ts` : scoring des candidates en TS à l'inférence
+   (batché sur les candidates du dp courant).
+6. Arena : inchangée côté driving (argmax → index), seul le forward change.
+7. Ré-enregistrer démos teacher + rounds DAgger avec le nouveau format,
+   ré-entraîner BC + DAgger, puis PPO Phase C à échelle (10M steps).
+
+### Phase 2 — Scale (après Phase 1)
+Run 10M+ steps self-play depuis le meilleur init v3, décision sur arena
+seedée 2/3/4j comme actuellement.
+
+---
+
+## 4. Impact attendu et risques
+
+| Aspect | Attendu | Risque |
+|---|---|---|
+| Paiements (overpayment) | Blocage n°1 levé : la valeur de chaque carte payée est embeddée | — |
+| Sémantique des actions | Candidates sémantiques au lieu d'indices abstraits | — |
+| 3j/4j | Contexte par adversaire + attention → ciblage apprenable | à mesurer |
+| Débit inférence | Scorer N candidates/step au lieu d'1 forward → **÷2–3 sur M5 CPU-bound** | à mitiger par batching des candidates dans le worker |
+| Poids existants | **Tous invalidés** (arch v3) ; champion actuel conservé comme baseline v2 | re-entraînement complet (pipeline rapide : démos 2 min, BC 6 s) |
+| Temps de dev | Phase 0 : 2–3 h ; Phase 1 : 1–2 jours | — |
+
+## 5. Questions ouvertes
+- Faut-il scorer les candidates dans le worker (TS) ou renvoyer les features
+  à python pour un forward batché ? (trade-off débit vs simplicité)
+- Faut-il garder le mask 128 pour PPO (scatter des logits) ou passer PPO en
+  « logits par candidate » avec padding ? (recommandation : scatter, PPO intact)
+- Faut-il une attention sur les cartes ou un simple pooling Deep Sets au
+  départ ? (recommandation : pooling d'abord, attention en v3.1 si besoin)
+
+---
+
+*Prochaine décision : lancer la Phase 0 incrémentale après le verdict de
+scale-6 (~23:30 UTC), ou attaquer directement la Phase 1.*

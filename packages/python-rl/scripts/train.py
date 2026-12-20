@@ -123,6 +123,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--entropy-end", type=float, default=0.035, help="entropy bonus coeff at final step")
     p.add_argument("--save-eval-checkpoints", action="store_true",
                    help="export every eval checkpoint JSON under <ckpt_dir>/evals/ for later checkpoint shopping")
+    p.add_argument("--mix-player-counts", action="store_true",
+                   help="sample playerCount in {2,3,4} per training and eval episode (multi-player dynamics)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--worker-path", type=str, default=None, help="override worker binary (else MONOPDEAL_WORKER or packages/ai/dist/worker.mjs)")
     return p.parse_args()
@@ -278,15 +280,16 @@ def main() -> int:
         return STAGES[STAGE_ORDER[state["stage_idx"]]]["mix"]
 
     def train_reset_options(env_idx: int) -> dict:
+        pc = rng.choice([2, 3, 4]) if args.mix_player_counts else args.player_count
         return {
             "opponents": sample_opponents(
                 current_mix(),
-                args.player_count - 1,
+                pc - 1,
                 league.paths() if league else [],
                 args.self_play_prob if league else 0.0,
                 rng,
             ),
-            "playerCount": args.player_count,
+            "playerCount": pc,
         }
 
     def do_eval(record: dict) -> None:
@@ -297,9 +300,13 @@ def main() -> int:
 
         def eval_reset_options(ep: int) -> dict:
             # Eval vs heuristic opponents only (stable metric, no league).
+            # With --mix-player-counts the eval samples 2/3/4 players per
+            # episode too, so the internal bar metric covers all formats
+            # (matching the arena's 2/3/4-player evaluation set).
+            pc = rng.choice([2, 3, 4]) if args.mix_player_counts else args.player_count
             return {
-                "opponents": sample_opponents(stage["mix"], args.player_count - 1, [], 0.0, rng),
-                "playerCount": args.player_count,
+                "opponents": sample_opponents(stage["mix"], pc - 1, [], 0.0, rng),
+                "playerCount": pc,
             }
 
         eval_stats = evaluate_policy(

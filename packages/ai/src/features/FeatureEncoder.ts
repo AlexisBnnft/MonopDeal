@@ -3,7 +3,13 @@ import {
   type GameState, type AnyCard, type Player, type PropertyColor,
   type ActionType, type WildcardCard, type PendingAction,
 } from '@monopoly-deal/shared';
-import { sortHand } from './ActionSpace.js';
+import { sortHand } from '../../../server/src/game/ai/decisions/sortHand.js';
+import {
+  DECISION_KIND_ORDER,
+  type DecisionContextKind, type DecisionInfo,
+} from '../../../server/src/game/ai/decisions/types.js';
+
+export type { DecisionInfo, DecisionContextKind };
 
 const NUM_COLORS = PROPERTY_COLORS.length; // 10
 const ACTION_TYPES: ActionType[] = [
@@ -55,8 +61,11 @@ const _seenActionBuf = new Float32Array(ACTION_TYPES.length);
 const _seenPropBuf = new Float32Array(NUM_COLORS);
 const _seenWildRent = { count: 0 };
 
-export const FEATURE_SIZE = 256; // 188 base + 60 per-slot card features + 8 padding
+export const FEATURE_SIZE = 288; // 256 legacy (188 base + 60 per-slot + padding) + 32 decision-context dims
 
+/** @deprecated Legacy shape of the old 4th encodeState parameter, kept so
+ *  pre-existing call sites (packages/ai/src/rl/*) keep compiling unchanged.
+ *  New code should pass DecisionInfo. */
 export interface PaymentContext {
   amountOwed: number;
   amountPaidSoFar: number;
@@ -81,7 +90,7 @@ function countComplete(sets: Player['propertySets']): number {
 
 export function encodeState(
   state: GameState, hand: AnyCard[], myId: string,
-  paymentCtx?: PaymentContext,
+  decisionInfo?: DecisionInfo,
   discardPile?: AnyCard[],
 ): Float32Array {
   const features = new Float32Array(FEATURE_SIZE);
@@ -234,12 +243,16 @@ export function encodeState(
   features[idx++] = state.currentPlayerIndex === myPlayerIdx ? 1 : 0;
 
   // ─── Payment-phase features (4) ───────────────────────────
-  if (paymentCtx) {
+  // Legacy block: driven by amountOwed/amountPaidSoFar when present
+  // (old PaymentContext call sites and new payment/respond contexts alike).
+  if (decisionInfo && decisionInfo.amountOwed !== undefined) {
+    const amountOwed = decisionInfo.amountOwed;
+    const amountPaidSoFar = decisionInfo.amountPaidSoFar ?? 0;
     features[idx++] = 1;
-    features[idx++] = Math.min(paymentCtx.amountOwed / 10, 1);
-    features[idx++] = Math.min(paymentCtx.amountPaidSoFar / 10, 1);
-    const owed = Math.max(paymentCtx.amountOwed, 1);
-    features[idx++] = Math.max(0, paymentCtx.amountPaidSoFar - paymentCtx.amountOwed) / owed;
+    features[idx++] = Math.min(amountOwed / 10, 1);
+    features[idx++] = Math.min(amountPaidSoFar / 10, 1);
+    const owed = Math.max(amountOwed, 1);
+    features[idx++] = Math.max(0, amountPaidSoFar - amountOwed) / owed;
   } else {
     idx += 4;
   }
@@ -539,7 +552,33 @@ export function encodeState(
     features[idx++] = computeSlotImpact(card, me);
   }
 
-  // Remaining features are zero-padded (padding to 256)
+  // Remaining legacy features are zero-padded (legacy layout ends at dim 247)
+
+  // ─── Decision-context features (32 dims, spec section 3) ─────────────
+  // Fixed positions 256..287 (the legacy sequential writes above end at
+  // dim 247, so there is no overlap):
+  //   256..263  one-hot of DecisionContextKind (8 slots; 6 kinds in
+  //             DECISION_KIND_ORDER + 2 reserved zeros)
+  //   264..278  one-hot of active hand slot (15) — the card a param chain
+  //             is about (all zeros when the active card is not in hand,
+  //             e.g. rearrange-color on a table wildcard)
+  //   279..287  scalars: amountOwed/10, amountPaidSoFar/10,
+  //             actionsRemaining/3, handSize/15, paramChainDepth/4,
+  //             + 4 reserved zeros (spec lists 3; the block is 9 dims)
+  if (decisionInfo?.kind) {
+    const ki = DECISION_KIND_ORDER.indexOf(decisionInfo.kind);
+    if (ki >= 0) features[256 + ki] = 1;
+  }
+  if (decisionInfo?.activeCardId) {
+    const slot = sortHand(hand).findIndex(c => c.id === decisionInfo.activeCardId);
+    if (slot >= 0 && slot < 15) features[264 + slot] = 1;
+  }
+  features[279] = (decisionInfo?.amountOwed ?? 0) / 10;
+  features[280] = (decisionInfo?.amountPaidSoFar ?? 0) / 10;
+  features[281] = state.actionsRemaining / 3;
+  features[282] = hand.length / 15;
+  features[283] = (decisionInfo?.paramChainDepth ?? 0) / 4;
+  // 284..287 reserved zeros
 
   return features;
 }

@@ -1,4 +1,4 @@
-import { FEATURE_SIZE } from './FeatureEncoder.js';
+import { FEATURE_SIZE } from '../features/FeatureEncoder.js';
 import { MAX_ACTIONS } from './ActionSpace.js';
 
 export interface PPONetworkWeights {

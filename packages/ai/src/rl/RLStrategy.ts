@@ -1,7 +1,7 @@
 import type { GameState, AnyCard, PendingAction, WildcardCard } from '@monopoly-deal/shared';
 import type { AIStrategy, AIAction, AIResponse } from '../../../server/src/game/ai/types.js';
 import { PolicyNetwork, type NetworkWeights } from './PolicyNetwork.js';
-import { encodeState } from './FeatureEncoder.js';
+import { encodeState } from '../features/FeatureEncoder.js';
 import { enumerateActions, buildValidMask } from './ActionSpace.js';
 
 export interface StepRecord {

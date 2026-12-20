@@ -219,7 +219,7 @@ export function playOneGame(opts: {
     const st = engine.getState();
     const hand = engine.getHand(teacherId);
     const rec: StepRec = {
-      obs: encodeState(st, hand, teacherId, decisionInfoOf(dp)),
+      obs: encodeState(st, hand, teacherId, decisionInfoOf(dp), engine.getFullDiscardPile()),
       mask: dp.mask,
       action: index,
     };

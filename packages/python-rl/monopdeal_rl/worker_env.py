@@ -3,7 +3,8 @@
 Spec: docs/rl-architecture.md section 5. One subprocess per env, persistent
 across episodes. Python never re-implements game logic: the worker owns the
 GameEngine, DecisionDriver, FeatureEncoder and reward shaping; this class only
-speaks the JSON-lines protocol.
+speaks the worker stdio protocol: binary frames by default (v2, see
+packages/ai/src/worker/stdio.ts), legacy JSON-lines via protocol="json".
 
 Python -> Node (one JSON line per command):
     {"cmd":"reset","seed":int,"playerCount":int,"opponents":[{"kind":"random"|"easy"|"medium"|"aggressive"|"hoarder"},
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -63,6 +65,7 @@ class WorkerEnv(gym.Env):
         repo_root: str | Path | None = None,
         player_count: int = 2,
         opponents: list[dict] | None = None,
+        protocol: str = "binary",
     ) -> None:
         super().__init__()
         self.repo_root = Path(repo_root) if repo_root is not None else find_repo_root()
@@ -89,6 +92,9 @@ class WorkerEnv(gym.Env):
         if not 2 <= int(player_count) <= 4:
             raise ValueError(f"player_count must be 2..4, got {player_count}")
         self.player_count = int(player_count)
+        if protocol not in ("binary", "json"):
+            raise ValueError(f"protocol must be 'binary' or 'json', got {protocol!r}")
+        self.protocol = protocol
         self.opponents = self._normalize_opponents(
             list(opponents)
             if opponents is not None
@@ -155,8 +161,7 @@ class WorkerEnv(gym.Env):
                 stdout=subprocess.PIPE,
                 stderr=self._stderr_file,
                 cwd=str(self.repo_root),
-                text=True,
-                bufsize=1,
+                bufsize=0,
             )
         except FileNotFoundError as e:
             self._proc = None
@@ -177,7 +182,7 @@ class WorkerEnv(gym.Env):
         self._ensure_started()
         assert self._proc is not None and self._proc.stdin is not None
         try:
-            self._proc.stdin.write(json.dumps(msg) + "\n")
+            self._proc.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
             self._proc.stdin.flush()
         except BrokenPipeError as e:
             raise RuntimeError(
@@ -203,6 +208,83 @@ class WorkerEnv(gym.Env):
         if msg.get("type") != "obs":
             raise RuntimeError(f"Unexpected worker message: {msg}")
         return msg
+
+    # ─── binary protocol (v2, default) ──────────────────────────────────────
+    # Frame layout mirrors packages/ai/src/worker/stdio.ts. The hot path
+    # (step -> obs) is fixed-size binary parsed with np.frombuffer instead of
+    # json.loads on ~3-5 KB of text per step (~25-30% of per-step time in
+    # benchmarks).
+
+    _CMD_RESET = 0x01
+    _CMD_STEP = 0x02
+    _CMD_CLOSE = 0x03
+    _RESP_OBS = 0x01
+    _RESP_ERROR = 0x02
+    _OBS_BYTES = FEATURE_SIZE * 4            # 1152
+    _MASK_BYTES = MAX_ACTIONS                 # 128
+    _FIXED_AFTER_TYPE = _OBS_BYTES + _MASK_BYTES + 8 + 1 + 4 + 2  # 1295
+
+    def _readexactly(self, n: int) -> bytes:
+        assert self._proc is not None and self._proc.stdout is not None
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self._proc.stdout.read(n - len(buf))
+            if not chunk:
+                raise RuntimeError(
+                    f"Worker closed stdout unexpectedly (exit code {self._proc.poll()})."
+                    f" stderr:\n{self._read_stderr()}"
+                )
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _send_frame(self, cmd: int, payload: bytes = b"") -> None:
+        self._ensure_started()
+        assert self._proc is not None and self._proc.stdin is not None
+        try:
+            self._proc.stdin.write(bytes([cmd]) + payload)
+            self._proc.stdin.flush()
+        except BrokenPipeError as e:
+            raise RuntimeError(
+                f"Worker process died while sending frame cmd={cmd}."
+                f" stderr:\n{self._read_stderr()}"
+            ) from e
+
+    def _recv_frame(self) -> dict:
+        rtype = self._readexactly(1)[0]
+        if rtype == self._RESP_ERROR:
+            (ln,) = struct.unpack("<I", self._readexactly(4))
+            msg = self._readexactly(ln).decode("utf-8", "replace")
+            raise RuntimeError(f"Worker error: {msg}")
+        if rtype != self._RESP_OBS:
+            raise RuntimeError(f"Unexpected worker frame type {rtype}")
+        fixed = self._readexactly(self._FIXED_AFTER_TYPE)
+        obs = np.frombuffer(fixed[0:self._OBS_BYTES], dtype="<f4").astype(np.float32)
+        mask = np.frombuffer(
+            fixed[self._OBS_BYTES:self._OBS_BYTES + self._MASK_BYTES], dtype=np.uint8
+        ).astype(bool)
+        roff = self._OBS_BYTES + self._MASK_BYTES
+        (reward,) = struct.unpack("<d", fixed[roff:roff + 8])
+        flags = fixed[roff + 8]
+        (turns,) = struct.unpack("<I", fixed[roff + 9:roff + 13])
+        (ctx_len,) = struct.unpack("<H", fixed[roff + 13:roff + 15])
+        context = self._readexactly(ctx_len).decode("utf-8", "replace") if ctx_len else ""
+        done = bool(flags & 1)
+        truncated = bool(flags & 2)
+        wcode = (flags >> 2) & 3
+        winner = None if wcode == 0 else (wcode == 2)
+        return {
+            "type": "obs",
+            "obs": obs,
+            "mask": mask,
+            "reward": reward,
+            "done": done,
+            "info": {
+                "context": context,
+                "winner": winner,
+                "turns": turns,
+                "truncated": truncated,
+            },
+        }
 
     def _apply(self, msg: dict) -> float:
         """Store an obs message as the current state; returns its reward."""
@@ -233,15 +315,22 @@ class WorkerEnv(gym.Env):
         self._validate_opponents(opponents, player_count)
         if seed is None:
             seed = int(self.np_random.integers(0, 2**31 - 1))
-        self._send(
-            {
-                "cmd": "reset",
-                "seed": int(seed),
-                "playerCount": player_count,
-                "opponents": opponents,
-            }
-        )
-        reward = self._apply(self._recv())
+        if self.protocol == "json":
+            self._send(
+                {
+                    "cmd": "reset",
+                    "seed": int(seed),
+                    "playerCount": player_count,
+                    "opponents": opponents,
+                }
+            )
+            reward = self._apply(self._recv())
+        else:
+            payload = json.dumps(
+                {"seed": int(seed), "playerCount": player_count, "opponents": opponents}
+            ).encode("utf-8")
+            self._send_frame(self._CMD_RESET, struct.pack("<I", len(payload)) + payload)
+            reward = self._apply(self._recv_frame())
         info = dict(self._last_info)
         info["reset_reward"] = reward
         return self._last_obs.copy(), info
@@ -252,8 +341,12 @@ class WorkerEnv(gym.Env):
         action = int(action)
         if not self.action_space.contains(action):
             raise ValueError(f"Action {action} outside {self.action_space}")
-        self._send({"cmd": "step", "action": action})
-        reward = self._apply(self._recv())
+        if self.protocol == "json":
+            self._send({"cmd": "step", "action": action})
+            reward = self._apply(self._recv())
+        else:
+            self._send_frame(self._CMD_STEP, struct.pack("<i", action))
+            reward = self._apply(self._recv_frame())
         truncated = bool(self._last_info.get("truncated", False))
         terminated = self._last_done and not truncated
         return self._last_obs.copy(), reward, terminated, truncated, dict(self._last_info)
@@ -273,7 +366,10 @@ class WorkerEnv(gym.Env):
         try:
             if self._proc.poll() is None:
                 try:
-                    self._send({"cmd": "close"})
+                    if self.protocol == "json":
+                        self._send({"cmd": "close"})
+                    else:
+                        self._send_frame(self._CMD_CLOSE)
                     self._proc.wait(timeout=5)
                 except Exception:
                     self._proc.terminate()

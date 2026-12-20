@@ -47,7 +47,7 @@ export const weights = {
   W_JSN_RENT_LOW: 4,         // JSN rent >= this when bank can't cover it
   W_JSN_RENT_DESPERATE: 4,   // JSN rent >= this vs a 2-set opponent
   W_JSN_RISK: 1.5,          // scaler on the estimated P(opponent holds a JSN) — 0 disables JSN-aware discounting (sweepé 4j : 1 => 1.5)
-  W_FAIR_INFO: 1,            // 1 = n'utilise que les infos publiques sur les adversaires (banques masquées, règle 6.1) — mesuré neutre (0.0pp) donc adopté par défaut
+  W_FAIR_INFO: 0,            // 1 = exclut les banques adverses du card counting. Défaut 0 : la banque est publique depuis le retrait de la règle 6.1 (argent face visible), donc l'info est légitime et alignée sim/live
 };
 
 // ─── Deck profile (static, for card counting) ───────────────────────────

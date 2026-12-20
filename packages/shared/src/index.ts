@@ -274,6 +274,8 @@ export interface ServerEvents {
   'rooms:list': (rooms: RoomInfo[]) => void;
   'game:state': (state: GameState) => void;
   'game:hand': (hand: AnyCard[]) => void;
+  /** Défausse complète (info publique, cartes face visible) — envoyée aux bots pour le card counting. */
+  'game:discard-pile': (cards: AnyCard[]) => void;
   'game:notification': (msg: string) => void;
   'error': (message: string) => void;
   'chat:message': (msg: ChatMessage) => void;

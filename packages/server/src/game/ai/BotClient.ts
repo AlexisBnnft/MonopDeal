@@ -56,6 +56,11 @@ export class BotClient {
     this.socket.on('connect', () => { this.connected = true; });
     this.socket.on('disconnect', () => { this.connected = false; });
     this.socket.on('game:hand', (hand) => { this.hand = hand; this.handRetries = 0; });
+    // Défausse complète (info publique) pour le card counting des stratégies qui le supportent.
+    this.socket.on('game:discard-pile', (cards) => {
+      const s = this.strategy as unknown as { setDiscardPile?: (cards: AnyCard[]) => void };
+      if (typeof s.setDiscardPile === 'function') s.setDiscardPile(cards);
+    });
     this.socket.on('game:state', (state) => {
       this.gameState = state;
       this.consecutiveErrors = 0;
@@ -226,6 +231,25 @@ export class BotClient {
           this.finishPlaying();
           this.retrySoon();
           return;
+        }
+
+        // Réarrangement gratuit des jokers (Fix 10) : les stratégies qui le
+        // supportent (chooseRearrange) l'utilisent avant chaque action, comme
+        // dans le simulateur (jusqu'à 5 moves, on s'arrête au premier refus).
+        if (this.strategy.chooseRearrange) {
+          for (let r = 0; r < 5; r++) {
+            const st = this.gameState;
+            if (!st || st.phase === 'finished' || st.pendingAction) break;
+            if (st.players[st.currentPlayerIndex]?.id !== myId) break;
+            const moves = this.strategy.chooseRearrange(st, this.hand, myId);
+            if (!moves || moves.length === 0) break;
+            this.socket.emit('game:rearrange', { cardId: moves[0].cardId, toColor: moves[0].toColor });
+            await sleep(this.fast ? 40 : 250); // laisser arriver le nouvel état
+          }
+          if (this.gameState?.phase === 'finished') {
+            this.finishPlaying();
+            return;
+          }
         }
 
         const action = this.strategy.chooseAction(this.gameState, this.hand, myId);

@@ -119,6 +119,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--rollout-steps", type=int, default=512, help="steps per env per PPO update")
     p.add_argument("--minibatch-size", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--entropy-start", type=float, default=0.05, help="entropy bonus coeff at step 0")
+    p.add_argument("--entropy-end", type=float, default=0.035, help="entropy bonus coeff at final step")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--worker-path", type=str, default=None, help="override worker binary (else MONOPDEAL_WORKER or packages/ai/dist/worker.mjs)")
     return p.parse_args()
@@ -217,6 +219,8 @@ def main() -> int:
         rollout_steps_per_env=args.rollout_steps,
         minibatch_size=args.minibatch_size,
         seed=args.seed,
+        entropy_coeff_start=args.entropy_start,
+        entropy_coeff_end=args.entropy_end,
     )
     policy = TorchPolicy()
     if args.init:
@@ -262,6 +266,7 @@ def main() -> int:
     print(f"  player count   : {args.player_count}")
     print(f"  self-play      : {'on (prob ' + str(args.self_play_prob) + ', league ' + str(len(league.paths())) + ')' if league else 'off'}")
     print(f"  lr={config.lr}  epochs={config.epochs}  minibatch={config.minibatch_size}")
+    print(f"  entropy coeff: {config.entropy_coeff_start} -> {config.entropy_coeff_end}")
     print(f"  eval every     : {args.eval_every} steps x {args.eval_episodes} episodes")
     print(f"  export best    : {args.export_best or 'off'}")
     print(f"  worker         : {envs[0].worker_path}")

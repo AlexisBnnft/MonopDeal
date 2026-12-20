@@ -58,25 +58,36 @@ export function completeSetColors(p: Player): PropertyColor[] {
     p.propertySets.some(s => s.color === c && s.isComplete));
 }
 
-/** Eligible house/hotel target set colors, PROPERTY_COLORS order. */
+/** Eligible house/hotel target set colors, PROPERTY_COLORS order.
+ *  Mirrors the engine exactly (playAction house/hotel): find ANY set of the
+ *  color matching all conditions (isComplete && !hasHouse for a house,
+ *  isComplete && hasHouse && !hasHotel for a hotel). Duplicate-color sets are
+ *  legal engine state (addPropertyToSets creates a new set when the existing
+ *  one is complete), so checking only the FIRST set of the color would
+ *  under-offer colors the engine would accept. */
 export function eligibleUpgradeColors(me: Player, needsHouse: boolean): PropertyColor[] {
   return PROPERTY_COLORS.filter(c => {
     if (c === 'railroad' || c === 'utility') return false;
-    const s = me.propertySets.find(x => x.color === c);
-    if (!s || !s.isComplete) return false;
-    return needsHouse ? (s.hasHouse && !s.hasHotel) : !s.hasHouse;
+    return me.propertySets.some(s => s.color === c && s.isComplete
+      && (needsHouse ? (s.hasHouse && !s.hasHotel) : !s.hasHouse));
   });
 }
 
-/** Colors a rent card can charge on where I have >= 1 property and the set
- *  satisfies rule 7.4 (hasRealProperty — a multicolor-wildcard-only set cannot
- *  charge rent, mirroring the engine), PROPERTY_COLORS order. */
+/** Colors a rent card can charge on, PROPERTY_COLORS order.
+ *  Mirrors the engine EXACTLY (GameEngine.playRent): the FIRST set of the
+ *  color is the one validated (non-empty + rule 7.4 hasRealProperty) and
+ *  charged. Duplicate-color sets are legal engine state (addPropertyToSets
+ *  creates a new set of a color when the existing one is complete), so a
+ *  `some()` over all sets of the color would offer colors the engine rejects
+ *  (it validates the first set only) — the PPO launch crash. */
 export function rentColorsFor(card: AnyCard, me: Player): PropertyColor[] {
   if (card.type !== 'rent') return [];
   const valid = card.colors === 'all' ? PROPERTY_COLORS : card.colors;
-  return PROPERTY_COLORS.filter(c =>
-    (valid as PropertyColor[]).includes(c) &&
-    me.propertySets.some(s => s.color === c && hasRealProperty(s)));
+  return PROPERTY_COLORS.filter(c => {
+    if (!(valid as PropertyColor[]).includes(c)) return false;
+    const set = me.propertySets.find(s => s.color === c);
+    return !!set && set.cards.length > 0 && hasRealProperty(set);
+  });
 }
 
 export interface TableWildcard {

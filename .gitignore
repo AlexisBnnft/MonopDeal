@@ -30,3 +30,6 @@ packages/**/src/**/*.d.ts.map
 # Regenerable RL artifacts (demos datasets, pretrained inits)
 packages/ai/data/demos*/
 packages/ai/data/pretrained-init.json
+packages/ai/data/pretrained-init*.json
+packages/ai/data/ppo-v2-best.json
+packages/python-rl/data/checkpoints/

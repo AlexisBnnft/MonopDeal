@@ -24,6 +24,13 @@ export interface AIStrategy {
   chooseAction(state: GameState, hand: AnyCard[], myId: string): AIAction | null;
   chooseResponse(state: GameState, hand: AnyCard[], myId: string, pending: PendingAction): AIResponse;
   chooseDiscard(hand: AnyCard[]): string[];
+  /**
+   * Optional: free wildcard rearrangements during your own turn (engine rule
+   * "Fix 10" — rearrange costs no action). Called repeatedly by the simulator
+   * until it returns an empty array (or a move is rejected). Return at most one
+   * move per call: { cardId, toColor }.
+   */
+  chooseRearrange?(state: GameState, hand: AnyCard[], myId: string): { cardId: string; toColor: PropertyColor }[];
 }
 
 export type { AIDifficulty };

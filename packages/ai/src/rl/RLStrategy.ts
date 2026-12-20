@@ -106,7 +106,7 @@ function discardScore(card: AnyCard): number {
   return card.value + 10;
 }
 
-function smartPayment(me: { bank: AnyCard[]; propertySets: { cards: AnyCard[]; isComplete: boolean }[] }, amount: number): string[] {
+function smartPayment(me: { bank: AnyCard[]; orphans?: AnyCard[]; propertySets: { cards: AnyCard[]; isComplete: boolean }[] }, amount: number): string[] {
   const bankCards = [...me.bank].sort((a, b) => a.value - b.value);
   const propCards: AnyCard[] = [];
   for (const set of me.propertySets) {
@@ -117,8 +117,11 @@ function smartPayment(me: { bank: AnyCard[]; propertySets: { cards: AnyCard[]; i
     }
   }
   propCards.sort((a, b) => a.value - b.value);
+  // Règle 8.1 : les orphelins sont payables ; les ignorer fait rejeter le
+  // paiement par le moteur (« You must pay as much as you can »).
+  const orphanCards = [...(me.orphans ?? [])].sort((a, b) => a.value - b.value);
 
-  const all = [...bankCards, ...propCards];
+  const all = [...bankCards, ...propCards, ...orphanCards];
   const selected: string[] = [];
   let total = 0;
   for (const card of all) {
@@ -126,6 +129,23 @@ function smartPayment(me: { bank: AnyCard[]; propertySets: { cards: AnyCard[]; i
     selected.push(card.id);
     total += card.value;
   }
+
+  // Si ça ne suffit toujours pas, puiser dans les sets complets (le moteur
+  // exige de payer tout ce qu'on peut).
+  if (total < amount) {
+    for (const set of me.propertySets) {
+      if (!set.isComplete) continue;
+      for (const c of set.cards) {
+        if (total >= amount) break;
+        if (c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all') continue;
+        if (!selected.includes(c.id)) {
+          selected.push(c.id);
+          total += c.value;
+        }
+      }
+    }
+  }
+
   if (selected.length === 0 && me.bank.length > 0) {
     selected.push(me.bank[0].id);
   }

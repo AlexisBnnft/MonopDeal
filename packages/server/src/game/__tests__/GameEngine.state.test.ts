@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { AnyCard } from '@monopoly-deal/shared';
+import { GameEngine } from '../GameEngine.js';
 import {
   makeEngine, giveBank, giveSet, giveOrphans,
   money, prop, action,
@@ -87,5 +88,39 @@ describe('getState(viewerId) — confidentialité de la banque (règle 6.1)', ()
     expect(stDuring.turnEndsAt).not.toBeNull();
     // deadline de réponse (30s) différente de la deadline de tour (60s)
     expect(stDuring.turnEndsAt!).toBeLessThan(turnDeadline);
+  });
+});
+
+describe('randomStart — premier joueur tiré au sort (parties contre l\'IA)', () => {
+  it('le joueur qui commence est aléatoire et reçoit la pioche d\'ouverture', () => {
+    const starters = new Set<number>();
+    for (let i = 0; i < 40; i++) {
+      const engine = new GameEngine(
+        [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }, { id: 'C', name: 'C' }],
+        { turnTimeoutMs: 0, respondTimeoutMs: 0, randomStart: true },
+      );
+      const raw = engine as any;
+      const idx = raw.currentPlayerIndex as number;
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(idx).toBeLessThan(3);
+      starters.add(idx);
+      // Le joueur tirée a reçu la pioche auto d'ouverture : 7 cartes, les autres 5.
+      for (const [j, id] of ['A', 'B', 'C'].entries()) {
+        expect(raw.hands.get(id).length).toBe(j === idx ? 7 : 5);
+      }
+      expect(raw.turnPhase).toBe('action');
+    }
+    // 40 tirages à 3 joueurs : quasi impossible que ce soit toujours le même.
+    expect(starters.size).toBeGreaterThan(1);
+  });
+
+  it('sans randomStart, le premier joueur listed commence toujours (défaut)', () => {
+    for (let i = 0; i < 5; i++) {
+      const engine = new GameEngine(
+        [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }],
+        { turnTimeoutMs: 0, respondTimeoutMs: 0 },
+      );
+      expect((engine as any).currentPlayerIndex).toBe(0);
+    }
   });
 });

@@ -179,6 +179,13 @@ export class MediumAI implements AIStrategy {
       for (const color of colors) {
         const set = me.propertySets.find(s => s.color === color);
         if (!set || set.cards.length === 0) continue;
+        // Règle 7.4 (miroir du moteur) : un set ne contenant que des jokers
+        // multicolores ne peut pas charger de loyer — sans ce filtre, le coup
+        // est refusé par le serveur.
+        const hasRealProperty = set.cards.some(c =>
+          c.type === 'property' ||
+          (c.type === 'property_wildcard' && (c as WildcardCard).colors !== 'all'));
+        if (!hasRealProperty) continue;
         const propCount = set.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
         const rentIdx = Math.min(propCount, RENT_VALUES[color].length) - 1;
         let amount = RENT_VALUES[color][rentIdx] || 0;
@@ -307,8 +314,11 @@ function smartPayment(me: Player, amount: number): string[] {
     }
   }
   propCards.sort((a, b) => a.value - b.value);
+  // Règle 8.1 : les orphelins (maisons/hôtels posés) sont payables. Les ignorer
+  // fait rejeter le paiement par le moteur (« You must pay as much as you can »).
+  const orphanCards = [...(me.orphans ?? [])].sort((a, b) => a.value - b.value);
 
-  const all = [...bankCards, ...propCards];
+  const all = [...bankCards, ...propCards, ...orphanCards];
   const selected: string[] = [];
   let total = 0;
   for (const card of all) {

@@ -94,6 +94,7 @@ export function giveSet(
 ): void {
   const propCount = cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
   raw.properties.get(playerId).push({
+    id: `test-set-${playerId}-${raw.properties.get(playerId).length}`,
     color,
     cards: [...cards],
     hasHouse: opts?.hasHouse ?? false,

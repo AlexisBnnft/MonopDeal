@@ -250,3 +250,79 @@ describe('Audit #5 — compteur de défausse', () => {
     expect(st.discardPile.map(c => c.value)).toEqual([3, 4, 5]);
   });
 });
+
+describe('Edge cases jokers — rearrange', () => {
+  it('refuse le réarrangement pendant un pendingAction (cohérent avec playCard)', () => {
+    const { engine, raw } = makeEngine(NO_TIMERS);
+    const wc = wildcard(['brown', 'blue'], 4, 'brown');
+    giveSet(raw, 'A', 'brown', [prop('brown'), wc]); // set incomplet
+    const dc = action('debt_collector', 3);
+    giveHand(raw, 'A', [dc]);
+    startTurnA(engine, raw);
+    expect(engine.playCard('A', dc.id, { targetPlayerId: 'B' }).error).toBeUndefined();
+    expect(raw.pendingAction).not.toBeNull();
+
+    const res = engine.rearrange('A', wc.id, 'blue');
+
+    expect(res.error).toBeDefined();
+    expect(res.error).toMatch(/pending action/i);
+    // le joker n'a pas bougé
+    expect(raw.properties.get('A')[0].cards.some((c: AnyCard) => c.id === wc.id)).toBe(true);
+  });
+
+  it('règle 7.14 : casser un set complet libère la maison en orphelin (réarrangement)', () => {
+    const { engine, raw } = makeEngine(NO_TIMERS);
+    const house = action('house', 3);
+    const wc = wildcard(['green', 'blue'], 4, 'green');
+    giveSet(raw, 'A', 'green', [prop('green', 4), prop('green', 4), wc, house], { hasHouse: true }); // complet 3/3
+    startTurnA(engine, raw);
+
+    const res = engine.rearrange('A', wc.id, 'blue');
+
+    expect(res.error).toBeUndefined();
+    const set = raw.properties.get('A').find((s: any) => s.color === 'green');
+    expect(set.isComplete).toBe(false);
+    expect(set.hasHouse).toBe(false);
+    // la maison a quitté le set et atterrit dans les orphelins
+    expect(set.cards.some((c: AnyCard) => c.id === house.id)).toBe(false);
+    expect(raw.orphans.get('A').some((c: AnyCard) => c.id === house.id)).toBe(true);
+  });
+
+  it('règle 7.14 : payer avec une propriété d\'un set complet libère la maison en orphelin', () => {
+    const { engine, raw } = makeEngine(NO_TIMERS);
+    const house = action('house', 3);
+    const paid = prop('brown', 2);
+    giveSet(raw, 'B', 'brown', [prop('brown'), paid, house], { hasHouse: true }); // complet 2/2 + maison
+    const m5 = money(5);
+    giveBank(raw, 'B', [m5]);
+    const dc = action('debt_collector', 3);
+    giveHand(raw, 'A', [dc]);
+    startTurnA(engine, raw);
+    expect(engine.playCard('A', dc.id, { targetPlayerId: 'B' }).error).toBeUndefined();
+
+    const res = engine.respond('B', true, [paid.id, m5.id]);
+
+    expect(res.error).toBeUndefined();
+    const set = raw.properties.get('B').find((s: any) => s.color === 'brown');
+    expect(set.isComplete).toBe(false);
+    expect(set.hasHouse).toBe(false);
+    expect(set.cards.some((c: AnyCard) => c.id === house.id)).toBe(false);
+    expect(raw.orphans.get('B').some((c: AnyCard) => c.id === house.id)).toBe(true);
+  });
+
+  it('chaque set a un id stable et unique (ordre d\'affichage client)', () => {
+    const { engine, raw } = makeEngine(NO_TIMERS);
+    giveHand(raw, 'A', [prop('brown'), prop('brown'), prop('blue', 4)]);
+    startTurnA(engine, raw);
+    const hand = raw.hands.get('A');
+    expect(engine.playCard('A', hand[0].id).error).toBeUndefined();
+    expect(engine.playCard('A', hand[1].id).error).toBeUndefined();
+    expect(engine.playCard('A', hand[2].id).error).toBeUndefined();
+
+    const sets = raw.properties.get('A');
+    expect(sets.length).toBe(2);
+    const ids = sets.map((s: any) => s.id);
+    expect(new Set(ids).size).toBe(2);
+    ids.forEach((id: any) => expect(typeof id).toBe('string'));
+  });
+});

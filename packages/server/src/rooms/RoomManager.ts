@@ -105,7 +105,7 @@ class RoomManager {
     return { ok: true, room: this.getRoomInfo(roomId)! };
   }
 
-  leaveRoom(socketId: string): { roomId: string; room: RoomInfo | null } | null {
+  leaveRoom(socketId: string, voluntary = false): { roomId: string; room: RoomInfo | null } | null {
     const roomId = this.socketToRoom.get(socketId);
     if (!roomId) return null;
 
@@ -127,6 +127,18 @@ class RoomManager {
     if (room.players.size === 0 || [...room.players.values()].every(p => !p.connected)) {
       this.rooms.delete(roomId);
       return { roomId, room: null };
+    }
+
+    // Partie contre l'IA : sur un départ VOLONTAIRE, si plus aucun humain ne
+    // reste connecté on supprime la room pour que le serveur nettoie les bots
+    // (sinon ils joueraient entre eux indéfiniment). Sur une simple déconnexion
+    // on conserve la room pour permettre le rejoin par token (reload page).
+    if (voluntary) {
+      const players = [...room.players.values()];
+      if (players.some(p => p.isBot) && !players.some(p => p.connected && !p.isBot)) {
+        this.rooms.delete(roomId);
+        return { roomId, room: null };
+      }
     }
 
     if (room.hostId === socketId) {
@@ -182,7 +194,10 @@ class RoomManager {
     if (!room || room.players.size < 2) return null;
 
     const players = [...room.players.entries()].map(([id, p]) => ({ id, name: p.name }));
-    room.game = new GameEngine(players);
+    // Contre l'IA, le premier joueur est tiré au sort (sinon l'hôte, qui crée
+    // la room, commencerait toujours).
+    const hasBots = [...room.players.values()].some(p => p.isBot);
+    room.game = new GameEngine(players, { randomStart: hasBots });
     return room.game;
   }
 

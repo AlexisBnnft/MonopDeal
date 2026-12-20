@@ -48,6 +48,7 @@ export class EasyAI implements AIStrategy {
 
     const payableIds = [
       ...me.bank.map(c => c.id),
+      ...(me.orphans ?? []).map(c => c.id),
       ...me.propertySets.flatMap(s =>
         s.cards.filter(c => !(c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all'))
           .map(c => c.id)
@@ -71,11 +72,11 @@ export class EasyAI implements AIStrategy {
 
 function selectPayment(
   payableIds: string[],
-  me: { bank: AnyCard[]; propertySets: { cards: AnyCard[] }[] },
+  me: { bank: AnyCard[]; orphans?: AnyCard[]; propertySets: { cards: AnyCard[] }[] },
   amount: number,
 ): string[] {
   if (payableIds.length === 0) return [];
-  const allCards = [...me.bank, ...me.propertySets.flatMap(s => s.cards)];
+  const allCards = [...me.bank, ...(me.orphans ?? []), ...me.propertySets.flatMap(s => s.cards)];
   const sorted = payableIds
     .map(id => allCards.find(c => c.id === id)!)
     .filter(Boolean)

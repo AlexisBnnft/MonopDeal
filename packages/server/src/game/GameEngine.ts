@@ -21,6 +21,8 @@ export interface GameEngineOpts {
   turnTimeoutMs?: number;
   /** Durée max de réponse à un pendingAction en ms (0 = pas de timer). Défaut : env RESPOND_TIMEOUT_MS ou 60000. */
   respondTimeoutMs?: number;
+  /** Tire au sort le joueur qui commence (parties contre l'IA). Défaut : false (le premier joueur listed commence). */
+  randomStart?: boolean;
 }
 
 function readTimeoutFromEnv(name: string, fallback: number): number {
@@ -49,6 +51,7 @@ export class GameEngine {
   private winnerId?: string;
   private pendingAction: PendingAction | null = null;
   private lastAction?: string;
+  private setCounter = 0;
 
   // ─── Timers (règle audit #7 : robustesse déconnexion / AFK) ───────────
   private turnTimeoutMs: number;
@@ -76,6 +79,12 @@ export class GameEngine {
       for (let i = 0; i < 5; i++) {
         this.drawCard(p.id, false);
       }
+    }
+
+    // Tirage au sort du premier joueur (parties contre l'IA) avant la pioche
+    // automatique d'ouverture, qui profite au joueur tirée.
+    if (opts?.randomStart && this.playerOrder.length > 1) {
+      this.currentPlayerIndex = Math.floor(Math.random() * this.playerOrder.length);
     }
 
     // Pioche automatique en début de partie (auto-draw rl_baby) — arme aussi le timer de tour (audit #7).
@@ -304,6 +313,7 @@ export class GameEngine {
   // Fix 10: rearrange wildcards between sets (free, no action cost)
   rearrange(playerId: string, cardId: string, toColor: PropertyColor): { error?: string } {
     if (this.winnerId) return { error: 'Game is over' };
+    if (this.pendingAction) return { error: 'Pending action must be resolved first' };
     if (this.playerOrder[this.currentPlayerIndex] !== playerId) return { error: 'Not your turn' };
     if (this.turnPhase !== 'action' && this.turnPhase !== 'draw') return { error: 'Can only rearrange during your turn' };
 
@@ -326,7 +336,8 @@ export class GameEngine {
     sourceSet.cards.splice(cardIdx, 1);
     const srcPropCount = sourceSet.cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
     sourceSet.isComplete = srcPropCount >= SET_SIZE[sourceSet.color];
-    if (!sourceSet.isComplete) { sourceSet.hasHouse = false; sourceSet.hasHotel = false; }
+    // Règle 7.14 : un set cassé libère ses maisons/hôtels en orphelins sur la table.
+    if (!sourceSet.isComplete) this.orphanBuildings(playerId, sourceSet);
     if (sourceSet.cards.length === 0) {
       const idx = sets.indexOf(sourceSet);
       if (idx !== -1) sets.splice(idx, 1);
@@ -852,7 +863,7 @@ export class GameEngine {
     const sets = this.properties.get(playerId)!;
     let set = sets.find(s => s.color === color && !s.isComplete);
     if (!set) {
-      set = { color, cards: [], hasHouse: false, hasHotel: false, isComplete: false };
+      set = { id: `set-${++this.setCounter}`, color, cards: [], hasHouse: false, hasHotel: false, isComplete: false };
       sets.push(set);
     }
     set.cards.push(card);
@@ -875,9 +886,9 @@ export class GameEngine {
         }
         const propCount = sets[i].cards.filter(c => c.type === 'property' || c.type === 'property_wildcard').length;
         sets[i].isComplete = propCount >= SET_SIZE[sets[i].color];
+        // Règle 7.14 : un set cassé libère ses maisons/hôtels en orphelins sur la table.
         if (!sets[i].isComplete) {
-          sets[i].hasHouse = false;
-          sets[i].hasHotel = false;
+          this.orphanBuildings(playerId, sets[i]);
         }
         if (sets[i].cards.length === 0) {
           sets.splice(i, 1);
@@ -886,6 +897,24 @@ export class GameEngine {
       }
     }
     return null;
+  }
+
+  /**
+   * Règle 7.14 : quand un set complet est cassé, les maisons/hôtels qui y étaient
+   * posées deviennent des cartes orphelines sur la table (pile orphans), et les
+   * bonus de loyer associés disparaissent.
+   */
+  private orphanBuildings(playerId: string, set: PropertySet): void {
+    const orphans = this.orphans.get(playerId)!;
+    for (let i = set.cards.length - 1; i >= 0; i--) {
+      const c = set.cards[i];
+      if (c.type === 'action' && (c.actionType === 'house' || c.actionType === 'hotel')) {
+        set.cards.splice(i, 1);
+        orphans.push(c);
+      }
+    }
+    set.hasHouse = false;
+    set.hasHotel = false;
   }
 
   /** Retire un orphelin (maison/hôtel posé devant le joueur). */

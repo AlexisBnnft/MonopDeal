@@ -18,9 +18,14 @@ export class BotClient {
   private gameState: GameState | null = null;
   private playing = false;
   private stateUpdatedWhilePlaying = false;
+  /** Set when the server rejects an action while we were playing: the error
+   *  arrives during postActionDelay, and no game:state follows, so finishPlaying
+   *  must re-trigger the decision loop or the bot freezes forever. */
+  private errorWhilePlaying = false;
   private connected = false;
   private fast: boolean;
   private consecutiveErrors = 0;
+  private handRetries = 0;
 
   private randomDelay(): Promise<void> {
     if (this.fast) return Promise.resolve();
@@ -50,7 +55,7 @@ export class BotClient {
 
     this.socket.on('connect', () => { this.connected = true; });
     this.socket.on('disconnect', () => { this.connected = false; });
-    this.socket.on('game:hand', (hand) => { this.hand = hand; });
+    this.socket.on('game:hand', (hand) => { this.hand = hand; this.handRetries = 0; });
     this.socket.on('game:state', (state) => {
       this.gameState = state;
       this.consecutiveErrors = 0;
@@ -66,14 +71,13 @@ export class BotClient {
       if (this.consecutiveErrors <= 3) {
         console.log(`  [Bot ${this.name}] error: ${msg}`);
       }
-      if (!this.playing && this.consecutiveErrors < 3) {
-        this.onStateUpdate();
-      } else if (!this.playing && this.gameState) {
-        const cp = this.gameState.players[this.gameState.currentPlayerIndex];
-        if (cp && cp.id === this.socket.id && this.gameState.turnPhase === 'action') {
-          this.socket.emit('game:end-turn');
-        }
+      if (this.playing) {
+        // L'erreur arrive pendant postActionDelay et aucun game:state ne suit :
+        // on diffère la récupération à finishPlaying, sinon le bot resterait figé.
+        this.errorWhilePlaying = true;
+        return;
       }
+      this.recoverFromError();
     });
   }
 
@@ -98,11 +102,43 @@ export class BotClient {
     return this.socket.id ?? undefined;
   }
 
+  /**
+   * Réaction à une action refusée par le serveur : on retente la décision tant
+   * que les erreurs restent isolées ; après 3 erreurs consécutives sans état
+   * nouveau, on termine le tour pour ne jamais bloquer la partie.
+   */
+  private recoverFromError(): void {
+    if (this.consecutiveErrors < 3) {
+      this.onStateUpdate();
+    } else if (this.gameState && !this.gameState.pendingAction) {
+      const cp = this.gameState.players[this.gameState.currentPlayerIndex];
+      if (cp && cp.id === this.socket.id && this.gameState.turnPhase === 'action') {
+        this.socket.emit('game:end-turn');
+      }
+    }
+  }
+
+  /**
+   * Retente la décision après un court délai (main pas encore reçue/à jour).
+   * Garde-fou anti-boucle : au-delà de 5 essais on abandonne, le timer de tour
+   * du serveur reprendra la main.
+   */
+  private retrySoon(): void {
+    if (this.handRetries++ >= 5) return;
+    setTimeout(() => this.onStateUpdate(), 300);
+  }
+
   private finishPlaying(): void {
     this.playing = false;
     if (this.stateUpdatedWhilePlaying) {
       this.stateUpdatedWhilePlaying = false;
+      // Un état frais est arrivé : il prime sur l'erreur éventuelle (qui a
+      // déjà réinitialisé le compteur d'erreurs à la réception de l'état).
+      this.errorWhilePlaying = false;
       this.onStateUpdate();
+    } else if (this.errorWhilePlaying) {
+      this.errorWhilePlaying = false;
+      this.recoverFromError();
     }
   }
 
@@ -165,6 +201,12 @@ export class BotClient {
         if (this.hand.length > 7) {
           const discardIds = this.strategy.chooseDiscard(this.hand);
           this.socket.emit('game:discard', { cardIds: discardIds });
+        } else {
+          // Le serveur attend une défausse mais la main n'est pas encore à jour :
+          // sans relance, le bot resterait figé indéfiniment.
+          this.finishPlaying();
+          this.retrySoon();
+          return;
         }
         this.finishPlaying();
         return;
@@ -182,6 +224,7 @@ export class BotClient {
         if (me && this.hand.length === 0 && me.handCount > 0) {
           // Hand not received yet; wait briefly then retry
           this.finishPlaying();
+          this.retrySoon();
           return;
         }
 

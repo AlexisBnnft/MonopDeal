@@ -129,6 +129,8 @@ export type AnyCard = MoneyCard | PropertyCard | WildcardCard | ActionCard | Ren
 // ─── Player ───────────────────────────────────────────────────────────────────
 
 export interface PropertySet {
+  /** Identifiant stable du set pendant toute la partie (ordre d'affichage client, keys React). */
+  id: string;
   color: PropertyColor;
   cards: AnyCard[]; // property + wildcards + orphaned house/hotel
   hasHouse: boolean;

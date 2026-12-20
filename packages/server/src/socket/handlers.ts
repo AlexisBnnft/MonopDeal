@@ -93,7 +93,7 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
     }
   });
 
-  socket.on('room:leave', () => handleLeave(io, socket));
+  socket.on('room:leave', () => handleLeave(io, socket, true));
 
   // ─── Game Events ────────────────────────────────────────────────────
 
@@ -248,11 +248,11 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
 
   // ─── Disconnect ─────────────────────────────────────────────────────
 
-  socket.on('disconnect', () => handleLeave(io, socket));
+  socket.on('disconnect', () => handleLeave(io, socket, false));
 }
 
-function handleLeave(io: IO, socket: TypedSocket) {
-  const result = roomManager.leaveRoom(socket.id);
+function handleLeave(io: IO, socket: TypedSocket, voluntary: boolean) {
+  const result = roomManager.leaveRoom(socket.id, voluntary);
   if (!result) return;
 
   socket.leave(result.roomId);

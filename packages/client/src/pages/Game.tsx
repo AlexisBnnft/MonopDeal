@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  DndContext, DragOverlay, pointerWithin,
+  DndContext, DragOverlay, pointerWithin, closestCenter,
   type CollisionDetection, type DragStartEvent, type DragEndEvent, type DragOverEvent,
   PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
@@ -45,6 +45,20 @@ interface DragInfo {
 /** Color panels first, then opponents, then zones, then hand slots (reordering). */
 const collisionDetection: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
+  const source = (args.active.data.current as DragInfo | undefined)?.source;
+  const handIds = new Set(
+    args.droppableContainers
+      .filter((c) => (c.data.current as DragInfo | undefined)?.source === 'hand')
+      .map((c) => String(c.id)),
+  );
+  const nonHandHits = hits.filter((h) => !handIds.has(String(h.id)));
+  if (source === 'hand' && nonHandHits.length === 0 && hits.length > 0) {
+    // Reordering inside the hand: nearest slot center wins. pointerWithin would
+    // return the leftmost overlapped slot, which makes drop targets feel wrong
+    // in a tightly fanned hand.
+    const handContainers = args.droppableContainers.filter((c) => handIds.has(String(c.id)));
+    return closestCenter({ ...args, droppableContainers: handContainers });
+  }
   if (hits.length <= 1) return hits;
   const rank = (id: string) =>
     id.startsWith('color-') ? 0 : id.startsWith('opponent-') ? 1 : id.startsWith('drop-') ? 2 : 3;
@@ -548,7 +562,7 @@ export function Game() {
       onDragEnd={handleDragEnd}
       onDragCancel={() => setDragged(null)}
     >
-      <div className={`game-screen ${dragged && isMyTurn && !dragInHand ? 'is-dragging' : ''} ${isDiscardPhase ? 'is-discarding' : ''}`}>
+      <div className={`game-screen ${dragged && isMyTurn && !dragInHand ? 'is-dragging' : ''} ${dragInHand ? 'is-reordering' : ''} ${isDiscardPhase ? 'is-discarding' : ''}`}>
 
         <AnimatePresence>
           {gameState.phase === 'finished' && (
@@ -930,7 +944,7 @@ export function Game() {
         )}
 
         <DragOverlay dropAnimation={null}>
-          {dragged ? <CardGhost card={dragged.card} activeColor={dragged.fromColor} /> : null}
+          {dragged && !dragInHand ? <CardGhost card={dragged.card} activeColor={dragged.fromColor} /> : null}
         </DragOverlay>
       </div>
     </DndContext>

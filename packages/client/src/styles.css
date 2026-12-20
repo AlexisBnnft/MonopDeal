@@ -1187,6 +1187,14 @@ input:focus { border-color: var(--mono-red); }
 .hand-slot:has(.hand-card.selected) { z-index: 21; }
 .hand-card.selected .mcard { box-shadow: 0 0 0 0.3em var(--gold), 0 1em 2em rgba(0, 0, 0, 0.5); }
 .hand-card.dragging { opacity: 0.25; }
+/* Reordering inside the hand: the card itself follows the pointer (no ghost,
+   no fade) and lifts above the fan while held. */
+.is-reordering .hand-card.dragging { opacity: 1; }
+.hand-slot-dragging { z-index: 30; }
+.is-reordering .hand-slot-dragging .hand-card {
+  transform: translateY(calc(var(--arc, 0px) - 14px)) rotate(0deg) scale(1.06);
+}
+.is-reordering .hand-slot-dragging .mcard { box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5); }
 .hand-card.fresh .mcard { animation: freshGlow 1.2s ease-in-out 2; }
 @keyframes freshGlow {
   50% { box-shadow: 0 0 0 0.25em #fff, 0 0 1.6em 0.4em rgba(253, 226, 59, 0.85); }

@@ -114,7 +114,7 @@ function HandCard({ card, selected, fresh, discardMode, fan, arc, onClick }: {
   return (
     <div
       ref={setNodeRef}
-      className="hand-slot"
+      className={`hand-slot ${isDragging ? 'hand-slot-dragging' : ''}`}
       style={{
         transform: CSS.Translate.toString(transform),
         transition,

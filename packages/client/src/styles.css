@@ -1650,25 +1650,124 @@ body:has(.modal-overlay) { overflow: hidden; }
   justify-content: center;
   z-index: 100;
 }
+
+/* ─── Endgame: dramatic Monopoly-style result screen ─────────────────── */
+
+.endgame-overlay {
+  background: radial-gradient(ellipse at center, rgba(10, 30, 20, 0.92) 0%, rgba(0, 0, 0, 0.96) 100%);
+}
+.endgame-win {
+  background: radial-gradient(ellipse at center, rgba(20, 50, 30, 0.92) 0%, rgba(0, 0, 0, 0.96) 100%);
+}
+.endgame-lose {
+  background: radial-gradient(ellipse at center, rgba(40, 15, 15, 0.92) 0%, rgba(0, 0, 0, 0.96) 100%);
+}
+
 .winner-box {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 28px 40px;
+  gap: 14px;
+  padding: 0 0 28px;
   background: var(--cream);
   color: var(--ink);
-  border-radius: 18px;
-  box-shadow: 0 0 0 8px #fff, 0 0 0 11px var(--mono-red), 0 30px 60px rgba(0, 0, 0, 0.6);
+  border-radius: 20px;
+  box-shadow: 0 0 0 6px #fff, 0 0 0 10px var(--mono-red), 0 30px 80px rgba(0, 0, 0, 0.7);
   text-align: center;
+  width: min(420px, 92vw);
+  overflow: hidden;
 }
-.winner-box h1 { font-family: var(--font-display); font-size: 2rem; color: var(--mono-red); }
-.winner-trophy { font-size: 4rem; animation: trophyFloat 2.4s ease-in-out infinite; }
-.winner-sub { color: #555; font-weight: 700; }
+.endgame-lose .winner-box {
+  box-shadow: 0 0 0 6px #fff, 0 0 0 10px #555, 0 30px 80px rgba(0, 0, 0, 0.7);
+}
+
+/* Red banner strip at the top, like a Monopoly title deed. */
+.winner-banner {
+  width: 100%;
+  background: var(--mono-red);
+  padding: 14px 20px 12px;
+  display: flex;
+  justify-content: center;
+  border-bottom: 4px solid var(--ink);
+}
+.endgame-lose .winner-banner { background: #555; }
+
+.winner-trophy { font-size: 4.5rem; animation: trophyFloat 2.4s ease-in-out infinite; margin-top: 4px; }
+.endgame-lose .winner-trophy { animation: none; filter: grayscale(0.5); }
 @keyframes trophyFloat { 50% { transform: translateY(-8px); } }
 
+.winner-box h1 {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  letter-spacing: 0.04em;
+  margin: 0;
+  padding: 0 20px;
+}
+.winner-title-win { color: var(--mono-red); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.1); }
+.winner-title-lose { color: #555; }
+
+.winner-sub {
+  color: #555;
+  font-weight: 700;
+  font-size: 0.95rem;
+  padding: 0 24px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+/* Game stats row. */
+.winner-stats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 12px;
+  padding: 12px 8px;
+  margin: 4px 20px 0;
+  width: calc(100% - 40px);
+}
+.winner-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+}
+.winner-stat-value {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  color: var(--mono-red);
+  line-height: 1;
+}
+.endgame-lose .winner-stat-value { color: #555; }
+.winner-stat-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #888;
+}
+.winner-stat-divider {
+  width: 1px;
+  height: 28px;
+  background: rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+
+.winner-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 0 20px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.winner-actions .btn { min-height: 44px; }
+
+/* Confetti — victory only. */
 .confetti-container { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .confetti-piece {
   position: absolute;
@@ -1686,6 +1785,16 @@ body:has(.modal-overlay) { overflow: hidden; }
 @keyframes confettiFall {
   0% { opacity: 1; transform: translateY(0) translateX(0) rotate(0deg); }
   100% { opacity: 0; transform: translateY(100vh) translateX(var(--drift)) rotate(720deg); }
+}
+
+@media (max-width: 760px) {
+  .winner-box { width: min(360px, 94vw); gap: 10px; padding-bottom: 20px; }
+  .winner-box h1 { font-size: 1.8rem; }
+  .winner-trophy { font-size: 3.5rem; }
+  .winner-sub { font-size: 0.85rem; padding: 0 16px; }
+  .winner-stats { margin: 4px 12px 0; width: calc(100% - 24px); padding: 10px 4px; }
+  .winner-stat-value { font-size: 1.1rem; }
+  .winner-stat-label { font-size: 0.58rem; }
 }
 
 /* ═══ Audit UX fixes ══════════════════════════════════════════════════════ */

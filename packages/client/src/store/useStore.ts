@@ -34,7 +34,7 @@ interface Store {
   reorderHand: (fromIndex: number, toIndex: number) => void;
   setHandSort: (by: HandSort) => void;
 
-  notifications: string[];
+  notifications: { id: number; text: string }[];
   addNotification: (msg: string) => void;
 
   chatMessages: ChatMessage[];
@@ -66,6 +66,8 @@ export function sortCards(cards: AnyCard[], by: Exclude<HandSort, 'manual'>): An
     return typeKey(a) - typeKey(b) || colorKey(a) - colorKey(b) || b.value - a.value;
   });
 }
+
+let notifCounter = 0;
 
 export const useStore = create<Store>((set) => ({
   playerName: localStorage.getItem('monopoly-name') || '',
@@ -124,8 +126,11 @@ export const useStore = create<Store>((set) => ({
   notifications: [],
   addNotification: (msg) => set((s) => {
     // Dedupe identical consecutive messages
-    if (s.notifications[s.notifications.length - 1] === msg) return {};
-    return { notifications: [...s.notifications.slice(-29), msg] };
+    const last = s.notifications[s.notifications.length - 1];
+    if (last && last.text === msg) return {};
+    // Stable id per message: list keys must not depend on the array length,
+    // otherwise every new notification remounts the whole log.
+    return { notifications: [...s.notifications.slice(-29), { id: ++notifCounter, text: msg }] };
   }),
 
   chatMessages: [],

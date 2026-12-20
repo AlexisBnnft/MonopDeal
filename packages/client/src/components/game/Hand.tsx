@@ -31,7 +31,7 @@ export function Hand({ cards, selectedId, extraSelectedIds, freshIds, discardMod
     const compute = () => {
       const card = el.querySelector<HTMLElement>('.mcard');
       const n = cards.length;
-      if (!card || n < 2) { setOverlap(0); return; }
+      if (!card || n < 2) { setOverlap((p) => (p === 0 ? p : 0)); return; }
       const cw = card.offsetWidth;
       const ch = card.offsetHeight;
       const styles = getComputedStyle(el);
@@ -40,7 +40,8 @@ export function Hand({ cards, selectedId, extraSelectedIds, freshIds, discardMod
       const spill = Math.sin(maxFan) * ch * 1.1;
       const avail = el.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight) - 2 * spill;
       const fit = (avail - n * cw) / (n - 1);
-      setOverlap(Math.floor(Math.max(-cw * 0.76, Math.min(-cw * 0.06, fit))));
+      const next = Math.floor(Math.max(-cw * 0.76, Math.min(-cw * 0.06, fit)));
+      setOverlap((p) => (p === next ? p : next));
     };
     compute();
     const ro = new ResizeObserver(compute);

@@ -653,16 +653,17 @@ export function Game() {
             </div>
             <div className="notif-log">
               <AnimatePresence initial={false}>
-                {notifications.slice(-4).map((msg, i) => (
+                {notifications.slice(-4).map((n) => (
                   <motion.div
-                    key={`${notifications.length - 4 + i}-${msg.slice(0, 20)}`}
+                    key={n.id}
                     className="notif"
-                    initial={{ y: 20, opacity: 0 }}
+                    title={n.text}
+                    initial={{ y: 8, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
-                    exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                    transition={{ duration: 0.3 }}
+                    exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
                   >
-                    {msg}
+                    {n.text}
                   </motion.div>
                 ))}
               </AnimatePresence>

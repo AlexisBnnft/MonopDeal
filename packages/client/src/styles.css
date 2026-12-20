@@ -626,6 +626,7 @@ input:focus { border-color: var(--mono-red); }
   display: flex;
   align-items: center;
   gap: 10px;
+  white-space: nowrap;
   padding: 5px 16px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.3);
@@ -664,6 +665,9 @@ input:focus { border-color: var(--mono-red); }
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  /* Fixed height: seats scroll internally instead of growing the row, so an
+     opponent playing a card never reflows the rest of the board. */
+  height: 256px;
 }
 
 .board-center {
@@ -710,17 +714,25 @@ input:focus { border-color: var(--mono-red); }
   flex-direction: column;
   gap: 4px;
   width: min(440px, 45vw);
-  min-height: 92px;
+  /* Fixed height (4 single-line notifs + gaps): a new notification must never
+     resize the board center and reflow everything below it. */
+  height: 108px;
+  overflow: hidden;
   justify-content: flex-end;
 }
 .notif {
   background: rgba(0, 0, 0, 0.32);
   border-left: 3px solid var(--gold);
-  padding: 4px 10px;
+  padding: 0 10px;
   border-radius: 4px;
   font-size: 0.82rem;
   color: var(--text);
   overflow: hidden;
+  height: 24px;
+  line-height: 24px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 .notif:last-child { background: rgba(0, 0, 0, 0.5); font-weight: 700; }
 
@@ -732,13 +744,11 @@ input:focus { border-color: var(--mono-red); }
 /* My area */
 .board-me {
   --fs-sm: clamp(5.5px, min(0.95vh, 0.62vw), 10.5px);
-  flex: 1;
-  flex: 1 0 auto;
-  min-height: 170px;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   gap: 10px;
   padding: 6px 12px 8px;
-  min-height: 0;
 }
 .my-zone {
   background: var(--seat-bg);
@@ -785,6 +795,9 @@ input:focus { border-color: var(--mono-red); }
   border: 1px solid var(--felt-line);
   border-radius: var(--radius);
   padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
 .seat-active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 22px rgba(253, 226, 59, 0.25); }
@@ -795,7 +808,7 @@ input:focus { border-color: var(--mono-red); }
 .seat-disconnected { opacity: 0.5; }
 .seat-action-source { box-shadow: 0 0 0 2px var(--mono-red); }
 .seat-must-respond { box-shadow: 0 0 0 2px #fff; }
-.seat-collapsed { flex: 0 0 auto; min-width: 180px; }
+.seat-collapsed { flex: 0 0 auto; min-width: 180px; align-self: flex-start; }
 
 @keyframes targetPulse {
   0%, 100% { box-shadow: 0 0 0 2px rgba(253, 226, 59, 0.9); }
@@ -830,7 +843,7 @@ input:focus { border-color: var(--mono-red); }
   font-weight: 900;
 }
 
-.seat-body { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; }
+.seat-body { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; align-content: flex-start; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .seat-stash { display: flex; align-items: flex-start; gap: 10px; flex-shrink: 0; }
 .seat-stash .bank-pile { min-width: 70px; }
 .seat-props { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; min-width: 0; }

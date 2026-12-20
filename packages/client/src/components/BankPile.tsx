@@ -30,7 +30,11 @@ export function BankPile({ cards, size, emptyLabel }: Props) {
     const compute = () => {
       const n = sorted.length;
       const cardEl = el.querySelector<HTMLElement>('.mcard');
-      if (!cardEl || n < 2) { setOverlap(0); setVisible(n); return; }
+      if (!cardEl || n < 2) {
+        setOverlap((p) => (p === 0 ? p : 0));
+        setVisible((p) => (p === n ? p : n));
+        return;
+      }
       const cw = cardEl.offsetWidth;
       const avail = el.clientWidth;
       if (cw === 0 || avail === 0) return;
@@ -41,13 +45,12 @@ export function BankPile({ cards, size, emptyLabel }: Props) {
       // How many cards fit on one row at min overlap, "+N" chip included.
       const chipW = cw * 0.55;
       const maxCards = Math.max(1, Math.floor((avail - chipW - cw) / (cw + minOverlap)) + 1);
-      if (n > maxCards) {
-        setOverlap(Math.floor(minOverlap));
-        setVisible(maxCards);
-      } else {
-        setOverlap(Math.floor(o));
-        setVisible(n);
-      }
+      const nextOverlap = Math.floor(n > maxCards ? minOverlap : o);
+      const nextVisible = n > maxCards ? maxCards : n;
+      // Only update state on actual change: the ResizeObserver can fire on
+      // every board reflow, and redundant updates would re-render the fan.
+      setOverlap((p) => (p === nextOverlap ? p : nextOverlap));
+      setVisible((p) => (p === nextVisible ? p : nextVisible));
     };
     compute();
     const ro = new ResizeObserver(compute);

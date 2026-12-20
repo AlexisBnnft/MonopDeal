@@ -1,0 +1,3976 @@
+{
+  "generatedAt": "2026-12-20T01:38:58.113Z",
+  "wallTimeMs": 81406,
+  "protocol": {
+    "panelN": 2000,
+    "confirmN": 2000,
+    "finalPanelN": 2000,
+    "finalHardN": 300,
+    "maxConfigs": 40,
+    "totalBudgetMs": 2700000,
+    "seed": 12648430,
+    "gate": "Wilson 95% CI non-overlap (candidate entirely above incumbent); accepted changes confirmed by fresh independent re-evals of BOTH candidate and incumbent",
+    "note": "Spec suggested N=200 games/opponent for the training signal (600 games/config) and 300/opponent for confirmation and final panel evals. Measured on this machine (background training run active): ~1.4 ms/game vs the heuristic panel, so N=200 would cost ~1 s/config, leave ~95% of the 45-min time-box unused, and give Wilson 95% CIs of ±3.8pp — too noisy for the specified CI-non-overlap gate to detect realistic (+2-5pp) improvements. N was therefore scaled to 2000/opponent (pooled n=6000/eval, Wilson ±1.2pp, ~9 s/config). Every other protocol element is unchanged: panel composition (Medium/Aggressive/Hoarder), seat alternation, Wilson 95% non-overlap acceptance gate, fresh independent confirmation re-evals, coordinate-wise ±10%/±25% then random search, and final validation of BOTH best and default configs including the 300-game HardAI head-to-head."
+  },
+  "defaultWeights": {
+    "W_WIN": 1000000,
+    "W_COMPLETE": 1000,
+    "W_COLOR": 20,
+    "W_MONEY": 12,
+    "W_DTR_ACTION_COST": 20,
+    "W_DEAL_BREAKER": 1200,
+    "W_DENIAL": 300,
+    "W_STEAL_COST": 10,
+    "W_PASSGO_EARLY": 65,
+    "W_PASSGO_LATE": 20,
+    "W_URGENCY": 2,
+    "W_URGENCY_THRESHOLD": 2,
+    "W_NEAR_WEIGHT": 0.5,
+    "W_USE_REARRANGE": 1,
+    "W_HAND_AWARE": 1,
+    "W_PROP_GIFT": 32,
+    "W_JSN_RENT": 6,
+    "W_JSN_RENT_LOW": 4,
+    "W_JSN_RENT_DESPERATE": 4
+  },
+  "incumbent": {
+    "id": "c1-default",
+    "weights": {
+      "W_WIN": 1000000,
+      "W_COMPLETE": 1000,
+      "W_COLOR": 20,
+      "W_MONEY": 12,
+      "W_DTR_ACTION_COST": 20,
+      "W_DEAL_BREAKER": 1200,
+      "W_DENIAL": 300,
+      "W_STEAL_COST": 10,
+      "W_PASSGO_EARLY": 65,
+      "W_PASSGO_LATE": 20,
+      "W_URGENCY": 2,
+      "W_URGENCY_THRESHOLD": 2,
+      "W_NEAR_WEIGHT": 0.5,
+      "W_USE_REARRANGE": 1,
+      "W_HAND_AWARE": 1,
+      "W_PROP_GIFT": 32,
+      "W_JSN_RENT": 6,
+      "W_JSN_RENT_LOW": 4,
+      "W_JSN_RENT_DESPERATE": 4
+    },
+    "panelWinRate": 0.7723861930965483,
+    "wilson": [
+      0.761601577923695,
+      0.7828220575876975
+    ]
+  },
+  "configsTried": 40,
+  "finalValidation": {
+    "best": {
+      "configId": "c1-default",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "panel": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1386,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.693,
+            "wilson": [
+              0.6724308480695134,
+              0.7128291445366886
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1333,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6675012518778167,
+            "wilson": [
+              0.6465342430462732,
+              0.6878250585596112
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9362769693928751,
+            "wilson": [
+              0.9246912353615345,
+              0.9461840508905147
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.7654424040066778,
+        "wilson": [
+          0.7545437740707149,
+          0.7760007768563567
+        ],
+        "avgTurns": 16.925542570951585
+      },
+      "hardAI": {
+        "wins": 164,
+        "games": 297,
+        "nulls": 3,
+        "winRate": 0.5521885521885522,
+        "wilson": [
+          0.4953256695749912,
+          0.6077185902614144
+        ],
+        "avgTurns": 17.646464646464647
+      }
+    },
+    "default": {
+      "configId": "c1-default",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "panel": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1386,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.693,
+            "wilson": [
+              0.6724308480695134,
+              0.7128291445366886
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1333,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6675012518778167,
+            "wilson": [
+              0.6465342430462732,
+              0.6878250585596112
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9362769693928751,
+            "wilson": [
+              0.9246912353615345,
+              0.9461840508905147
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.7654424040066778,
+        "wilson": [
+          0.7545437740707149,
+          0.7760007768563567
+        ],
+        "avgTurns": 16.925542570951585
+      },
+      "hardAI": {
+        "wins": 164,
+        "games": 297,
+        "nulls": 3,
+        "winRate": 0.5521885521885522,
+        "wilson": [
+          0.4953256695749912,
+          0.6077185902614144
+        ],
+        "avgTurns": 17.646464646464647
+      }
+    },
+    "comparison": {
+      "panelDiff": 0,
+      "panelNonOverlap": false,
+      "hardDiff": 0,
+      "hardNonOverlap": false,
+      "panelZ": 0,
+      "hardZ": 0
+    }
+  },
+  "final": true,
+  "configs": [
+    {
+      "id": "c1",
+      "phase": "baseline",
+      "label": "default weights",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {},
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1378,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.689,
+            "wilson": [
+              0.668366272884028,
+              0.708909056662978
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1371,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6858429214607303,
+            "wilson": [
+              0.6651542184563032,
+              0.7058187032165838
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1883,
+            "games": 1998,
+            "nulls": 2,
+            "winRate": 0.9424424424424425,
+            "wilson": [
+              0.9313553026746249,
+              0.9518314589552663
+            ]
+          }
+        },
+        "pooledWins": 4632,
+        "pooledGames": 5997,
+        "pooledNulls": 3,
+        "winRate": 0.7723861930965483,
+        "wilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "avgTurns": 16.87543771885943
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0,
+        "z": 0,
+        "pOneSided": 0.5,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 1726
+    },
+    {
+      "id": "c2",
+      "phase": "coordinate",
+      "label": "W_COMPLETE×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 900,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 900
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1386,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.693,
+            "wilson": [
+              0.6724308480695134,
+              0.7128291445366886
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1398,
+            "games": 1998,
+            "nulls": 2,
+            "winRate": 0.6996996996996997,
+            "wilson": [
+              0.6792322933523297,
+              0.7194006454376324
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1880,
+            "games": 1991,
+            "nulls": 9,
+            "winRate": 0.9442491210447012,
+            "wilson": [
+              0.9332886751615568,
+              0.9534985263886815
+            ]
+          }
+        },
+        "pooledWins": 4664,
+        "pooledGames": 5989,
+        "pooledNulls": 11,
+        "winRate": 0.7787610619469026,
+        "wilson": [
+          0.7680715777677317,
+          0.7890931569050484
+        ],
+        "avgTurns": 16.953247620637836
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0063748688503543205,
+        "z": 0.8364576845861532,
+        "pOneSided": 0.20144863772516675,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 3121
+    },
+    {
+      "id": "c3",
+      "phase": "coordinate",
+      "label": "W_COMPLETE×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1100,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 1100
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1367,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6835,
+            "wilson": [
+              0.6627803544930936,
+              0.7035160633475183
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1372,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.686,
+            "wilson": [
+              0.6653189985041471,
+              0.7059678337484622
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1883,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.944332998996991,
+            "wilson": [
+              0.9333884061986527,
+              0.9535687980161359
+            ]
+          }
+        },
+        "pooledWins": 4622,
+        "pooledGames": 5994,
+        "pooledNulls": 6,
+        "winRate": 0.7711044377711045,
+        "wilson": [
+          0.7602969157915607,
+          0.7815646765519251
+        ],
+        "avgTurns": 16.895395395395397
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.001281755325443834,
+        "z": -0.1672077376790367,
+        "pOneSided": 0.5663968281618311,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 4626
+    },
+    {
+      "id": "c4",
+      "phase": "coordinate",
+      "label": "W_COMPLETE×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 750,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 750
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1419,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7095,
+            "wilson": [
+              0.6892162628432049,
+              0.7289804648821802
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1353,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6775162744116174,
+            "wilson": [
+              0.6566910276019616,
+              0.6976598615438857
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1888,
+            "games": 1990,
+            "nulls": 10,
+            "winRate": 0.9487437185929648,
+            "wilson": [
+              0.93816094168645,
+              0.9575972770205925
+            ]
+          }
+        },
+        "pooledWins": 4660,
+        "pooledGames": 5987,
+        "pooledNulls": 13,
+        "winRate": 0.7783530983798229,
+        "wilson": [
+          0.7676551361423656,
+          0.7886940752939708
+        ],
+        "avgTurns": 17.005678971104057
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.005966905283274593,
+        "z": 0.782607644497323,
+        "pOneSided": 0.21692865962964225,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 5946
+    },
+    {
+      "id": "c5",
+      "phase": "coordinate",
+      "label": "W_COMPLETE×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1250,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 1250
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1399,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6995,
+            "wilson": [
+              0.6790395889337036,
+              0.7191954811436917
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1344,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6723361680840421,
+            "wilson": [
+              0.6514468787063369,
+              0.6925643501397186
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1882,
+            "games": 1988,
+            "nulls": 12,
+            "winRate": 0.9466800804828974,
+            "wilson": [
+              0.9359142739445956,
+              0.9557228923842933
+            ]
+          }
+        },
+        "pooledWins": 4625,
+        "pooledGames": 5987,
+        "pooledNulls": 13,
+        "winRate": 0.7725070987138801,
+        "wilson": [
+          0.7617152489040978,
+          0.7829494606418866
+        ],
+        "avgTurns": 16.853682979789543
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.00012090561733180127,
+        "z": 0.015784884342468254,
+        "pOneSided": 0.4937028230623328,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 7273
+    },
+    {
+      "id": "c6",
+      "phase": "coordinate",
+      "label": "W_COLOR×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 18,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COLOR": {
+          "from": 20,
+          "to": 18
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1391,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6955,
+            "wilson": [
+              0.6749721104818044,
+              0.7152782965363952
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1378,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.689,
+            "wilson": [
+              0.668366272884028,
+              0.708909056662978
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1861,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9337681886603111,
+            "wilson": [
+              0.9219940150439122,
+              0.9438733627190511
+            ]
+          }
+        },
+        "pooledWins": 4630,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7725679959953279,
+        "wilson": [
+          0.7617825974336595,
+          0.7830041783250999
+        ],
+        "avgTurns": 16.974803937927582
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.00018180289877955946,
+        "z": 0.023742422997008076,
+        "pOneSided": 0.49052884198256685,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 8692
+    },
+    {
+      "id": "c7",
+      "phase": "coordinate",
+      "label": "W_COLOR×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 22,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COLOR": {
+          "from": 20,
+          "to": 22
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1368,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.684,
+            "wilson": [
+              0.6632880288893391,
+              0.7040064718336722
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1359,
+            "games": 1998,
+            "nulls": 2,
+            "winRate": 0.6801801801801802,
+            "wilson": [
+              0.659399717658216,
+              0.7002690992951335
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1868,
+            "games": 1988,
+            "nulls": 12,
+            "winRate": 0.9396378269617707,
+            "wilson": [
+              0.9282965691758894,
+              0.9492832544406072
+            ]
+          }
+        },
+        "pooledWins": 4595,
+        "pooledGames": 5986,
+        "pooledNulls": 14,
+        "winRate": 0.7676244570664885,
+        "wilson": [
+          0.7567555216132588,
+          0.7781501092802193
+        ],
+        "avgTurns": 16.81840962245239
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.004761736030059804,
+        "z": -0.6193236519265473,
+        "pOneSided": 0.7321485391500303,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 9977
+    },
+    {
+      "id": "c8",
+      "phase": "coordinate",
+      "label": "W_COLOR×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 15,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COLOR": {
+          "from": 20,
+          "to": 15
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1398,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.699,
+            "wilson": [
+              0.6785310554043019,
+              0.718705931790694
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1347,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6735,
+            "wilson": [
+              0.6526325199107991,
+              0.693702240281823
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1871,
+            "games": 1996,
+            "nulls": 4,
+            "winRate": 0.937374749498998,
+            "wilson": [
+              0.9258822413936225,
+              0.9471869056828259
+            ]
+          }
+        },
+        "pooledWins": 4616,
+        "pooledGames": 5996,
+        "pooledNulls": 4,
+        "winRate": 0.7698465643762509,
+        "wilson": [
+          0.7590212225886974,
+          0.7803263495205397
+        ],
+        "avgTurns": 16.8945963975984
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.002539628720297449,
+        "z": -0.3310081909836667,
+        "pOneSided": 0.6296808842861503,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 11355
+    },
+    {
+      "id": "c9",
+      "phase": "coordinate",
+      "label": "W_COLOR×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 25,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COLOR": {
+          "from": 20,
+          "to": 25
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1390,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.695,
+            "wilson": [
+              0.6744638021324111,
+              0.7147885220033888
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1340,
+            "games": 1998,
+            "nulls": 2,
+            "winRate": 0.6706706706706707,
+            "wilson": [
+              0.6497526890535695,
+              0.6909336070050197
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1874,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9398194583751254,
+            "wilson": [
+              0.9285109093212683,
+              0.9494365716001422
+            ]
+          }
+        },
+        "pooledWins": 4604,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7683578104138852,
+        "wilson": [
+          0.7575057079903467,
+          0.7788660333845423
+        ],
+        "avgTurns": 16.802903871829105
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.004028382682663145,
+        "z": -0.5243652756716287,
+        "pOneSided": 0.6999878405701373,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 14621
+    },
+    {
+      "id": "c10",
+      "phase": "coordinate",
+      "label": "W_MONEY×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 10.8,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_MONEY": {
+          "from": 12,
+          "to": 10.8
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1396,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.698,
+            "wilson": [
+              0.6775140731633975,
+              0.7177267482667993
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1383,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6918459229614807,
+            "wilson": [
+              0.6712527254036373,
+              0.7117031708589527
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1873,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9393179538615848,
+            "wilson": [
+              0.9279700110304012,
+              0.9489763895250785
+            ]
+          }
+        },
+        "pooledWins": 4652,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7762389454363424,
+        "wilson": [
+          0.7655121462273575,
+          0.7866118251645164
+        ],
+        "avgTurns": 16.76022025696646
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0038527523397940966,
+        "z": 0.5045960809248514,
+        "pOneSided": 0.3069211973140874,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 16470
+    },
+    {
+      "id": "c11",
+      "phase": "coordinate",
+      "label": "W_MONEY×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 13.2,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_MONEY": {
+          "from": 12,
+          "to": 13.2
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1435,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7175,
+            "wilson": [
+              0.6973659880421065,
+              0.7368000658016706
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1380,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6903451725862931,
+            "wilson": [
+              0.6697277262972214,
+              0.7102324263179429
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1877,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9413239719157472,
+            "wilson": [
+              0.9301348292786498,
+              0.9508158927405534
+            ]
+          }
+        },
+        "pooledWins": 4692,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7829133989654598,
+        "wilson": [
+          0.7722961735394248,
+          0.7931681535490213
+        ],
+        "avgTurns": 16.85850158518271
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.010527205868911427,
+        "z": 1.3861745199609572,
+        "pOneSided": 0.08284685029836925,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 17644
+    },
+    {
+      "id": "c12",
+      "phase": "coordinate",
+      "label": "W_MONEY×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 9,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_MONEY": {
+          "from": 12,
+          "to": 9
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1338,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.669,
+            "wilson": [
+              0.6480694650642479,
+              0.6892825491867788
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1344,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6723361680840421,
+            "wilson": [
+              0.6514468787063369,
+              0.6925643501397186
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1877,
+            "games": 1996,
+            "nulls": 4,
+            "winRate": 0.9403807615230461,
+            "wilson": [
+              0.9291226355686645,
+              0.9499469867454228
+            ]
+          }
+        },
+        "pooledWins": 4559,
+        "pooledGames": 5995,
+        "pooledNulls": 5,
+        "winRate": 0.7604670558798999,
+        "wilson": [
+          0.7494984340060816,
+          0.771102076599166
+        ],
+        "avgTurns": 17.021517931609676
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.01191913721664839,
+        "z": -1.542609888069278,
+        "pOneSided": 0.9385372661294125,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 18889
+    },
+    {
+      "id": "c13",
+      "phase": "coordinate",
+      "label": "W_MONEY×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 15,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_MONEY": {
+          "from": 12,
+          "to": 15
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1399,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6995,
+            "wilson": [
+              0.6790395889337036,
+              0.7191954811436917
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1360,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6803401700850426,
+            "wilson": [
+              0.6595673795241378,
+              0.700421148774855
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1884,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.943415122684026,
+            "wilson": [
+              0.9324040548502932,
+              0.9527234834815768
+            ]
+          }
+        },
+        "pooledWins": 4643,
+        "pooledGames": 5996,
+        "pooledNulls": 4,
+        "winRate": 0.774349566377585,
+        "wilson": [
+          0.763595195687296,
+          0.7847526140282137
+        ],
+        "avgTurns": 16.890426951300867
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0019633732810366844,
+        "z": 0.25679363172810055,
+        "pOneSided": 0.3986689894306864,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 20172
+    },
+    {
+      "id": "c14",
+      "phase": "coordinate",
+      "label": "W_JSN_RENT×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 5.4,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_JSN_RENT": {
+          "from": 6,
+          "to": 5.4
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1424,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.712,
+            "wilson": [
+              0.6917622410283993,
+              0.7314249011089832
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1379,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6898449224612306,
+            "wilson": [
+              0.6692194486226206,
+              0.7097421227767351
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1879,
+            "games": 1991,
+            "nulls": 9,
+            "winRate": 0.9437468608739327,
+            "wilson": [
+              0.9327450535654377,
+              0.9530395621153259
+            ]
+          }
+        },
+        "pooledWins": 4682,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.781636060100167,
+        "wilson": [
+          0.7709948498683826,
+          0.7919162554234224
+        ],
+        "avgTurns": 16.880634390651085
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.009249867003618628,
+        "z": 1.216561701499485,
+        "pOneSided": 0.11188555355656593,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 21539
+    },
+    {
+      "id": "c15",
+      "phase": "coordinate",
+      "label": "W_JSN_RENT×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6.6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_JSN_RENT": {
+          "from": 6,
+          "to": 6.6
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1408,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.704,
+            "wilson": [
+              0.6836176702536604,
+              0.7236001457653304
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1354,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6780170255383074,
+            "wilson": [
+              0.6571991464601478,
+              0.6981513220626977
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1880,
+            "games": 1995,
+            "nulls": 5,
+            "winRate": 0.9423558897243107,
+            "wilson": [
+              0.9312527426622801,
+              0.951758697563899
+            ]
+          }
+        },
+        "pooledWins": 4642,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7746995994659546,
+        "wilson": [
+          0.7639471741348243,
+          0.7851000188397199
+        ],
+        "avgTurns": 16.858644859813083
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0023134063694062457,
+        "z": 0.3026078458287028,
+        "pOneSided": 0.3810943303872436,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 22902
+    },
+    {
+      "id": "c16",
+      "phase": "coordinate",
+      "label": "W_JSN_RENT×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 4.5,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_JSN_RENT": {
+          "from": 6,
+          "to": 4.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1401,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7005,
+            "wilson": [
+              0.6800567410110906,
+              0.7201744948311039
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1326,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.663,
+            "wilson": [
+              0.6419886897510768,
+              0.6833863299111561
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1865,
+            "games": 1992,
+            "nulls": 8,
+            "winRate": 0.9362449799196787,
+            "wilson": [
+              0.9246536847315047,
+              0.9461569046459289
+            ]
+          }
+        },
+        "pooledWins": 4592,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7663551401869159,
+        "wilson": [
+          0.7554722689248605,
+          0.7768966982606635
+        ],
+        "avgTurns": 16.99532710280374
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.006031052909632462,
+        "z": -0.7838623418636832,
+        "pOneSided": 0.7834396712593754,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 24260
+    },
+    {
+      "id": "c17",
+      "phase": "coordinate",
+      "label": "W_JSN_RENT×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 7.5,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_JSN_RENT": {
+          "from": 6,
+          "to": 7.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1389,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6945,
+            "wilson": [
+              0.6739555217548096,
+              0.7142987194985909
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1358,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.679,
+            "wilson": [
+              0.6582125018528509,
+              0.6991011700461656
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1878,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.9394697348674337,
+            "wilson": [
+              0.9281489911737908,
+              0.9491046069140459
+            ]
+          }
+        },
+        "pooledWins": 4625,
+        "pooledGames": 5999,
+        "pooledNulls": 1,
+        "winRate": 0.7709618269711619,
+        "wilson": [
+          0.7601566463001281,
+          0.781420196240578
+        ],
+        "avgTurns": 16.973662277046174
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0014243661253864337,
+        "z": -0.18583005553877757,
+        "pOneSided": 0.5737110908258747,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 25506
+    },
+    {
+      "id": "c18",
+      "phase": "coordinate",
+      "label": "W_DEAL_BREAKER×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1080,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1080
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1373,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6865,
+            "wilson": [
+              0.6658268090900664,
+              0.7064581060449423
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1358,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6793396698349174,
+            "wilson": [
+              0.6585519423384485,
+              0.6994394235289272
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1876,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9408224674022067,
+            "wilson": [
+              0.9295933160460624,
+              0.95035632560721
+            ]
+          }
+        },
+        "pooledWins": 4607,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7687301852160854,
+        "wilson": [
+          0.7578847600242092,
+          0.7792313112090211
+        ],
+        "avgTurns": 16.847655598197896
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0036560078804629415,
+        "z": -0.47604871026128165,
+        "pOneSided": 0.6829802341669382,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 27891
+    },
+    {
+      "id": "c19",
+      "phase": "coordinate",
+      "label": "W_DEAL_BREAKER×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1320,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1320
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1380,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.69,
+            "wilson": [
+              0.6693822508091875,
+              0.7098892445026176
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1365,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6835252879318978,
+            "wilson": [
+              0.6627902343958384,
+              0.7035556072739869
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1855,
+            "games": 1995,
+            "nulls": 5,
+            "winRate": 0.9298245614035088,
+            "wilson": [
+              0.9177695454942104,
+              0.9402274063402921
+            ]
+          }
+        },
+        "pooledWins": 4600,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7676902536715621,
+        "wilson": [
+          0.7568278576014853,
+          0.778209625710282
+        ],
+        "avgTurns": 16.969292389853138
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.004695939424986251,
+        "z": -0.6109505715895328,
+        "pOneSided": 0.7293839686194856,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 30858
+    },
+    {
+      "id": "c20",
+      "phase": "coordinate",
+      "label": "W_DEAL_BREAKER×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 900,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 900
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1409,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7045,
+            "wilson": [
+              0.6841264888827439,
+              0.7240894100186464
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1362,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6820230345518278,
+            "wilson": [
+              0.6612650672967405,
+              0.7020820362420904
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1879,
+            "games": 1996,
+            "nulls": 4,
+            "winRate": 0.9413827655310621,
+            "wilson": [
+              0.9302043801732108,
+              0.9508654005534228
+            ]
+          }
+        },
+        "pooledWins": 4650,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7759052227598865,
+        "wilson": [
+          0.7651730480198129,
+          0.7862839055872324
+        ],
+        "avgTurns": 16.804939095611548
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.003519029663338169,
+        "z": 0.46076683808198693,
+        "pOneSided": 0.32248288239238443,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 32565
+    },
+    {
+      "id": "c21",
+      "phase": "coordinate",
+      "label": "W_DEAL_BREAKER×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1500,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1500
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1343,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6715,
+            "wilson": [
+              0.6506042321027466,
+              0.6917381965602775
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1351,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6765147721582374,
+            "wilson": [
+              0.6556748703535208,
+              0.6966768600383305
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1898,
+            "games": 1991,
+            "nulls": 9,
+            "winRate": 0.9532898041185334,
+            "wilson": [
+              0.9431156242954348,
+              0.9617181229053453
+            ]
+          }
+        },
+        "pooledWins": 4592,
+        "pooledGames": 5988,
+        "pooledNulls": 12,
+        "winRate": 0.7668670674682698,
+        "wilson": [
+          0.7559883421159735,
+          0.7774035953477937
+        ],
+        "avgTurns": 16.90731462925852
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.005519125628278498,
+        "z": -0.7174819143253841,
+        "pOneSided": 0.7634617317105318,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 33957
+    },
+    {
+      "id": "c22",
+      "phase": "coordinate",
+      "label": "W_DENIAL×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 270,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DENIAL": {
+          "from": 300,
+          "to": 270
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1395,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6975,
+            "wilson": [
+              0.677005624372206,
+              0.7172371141755913
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1346,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.673336668334167,
+            "wilson": [
+              0.6524615685282715,
+              0.693546822749401
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1878,
+            "games": 1987,
+            "nulls": 13,
+            "winRate": 0.9451434323100151,
+            "wilson": [
+              0.934245329287893,
+              0.9543236055786477
+            ]
+          }
+        },
+        "pooledWins": 4619,
+        "pooledGames": 5986,
+        "pooledNulls": 14,
+        "winRate": 0.7716338122285332,
+        "wilson": [
+          0.760827274402662,
+          0.7820919239948382
+        ],
+        "avgTurns": 16.84346809221517
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0007523808680151012,
+        "z": -0.09815692099821367,
+        "pOneSided": 0.5390963480385118,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 35376
+    },
+    {
+      "id": "c23",
+      "phase": "coordinate",
+      "label": "W_DENIAL×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 330,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DENIAL": {
+          "from": 300,
+          "to": 330
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1394,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.697,
+            "wilson": [
+              0.6764972037477179,
+              0.71674745191768
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1371,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6858429214607303,
+            "wilson": [
+              0.6651542184563032,
+              0.7058187032165838
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1990,
+            "nulls": 10,
+            "winRate": 0.9376884422110553,
+            "wilson": [
+              0.9262014542943068,
+              0.9474888127760562
+            ]
+          }
+        },
+        "pooledWins": 4631,
+        "pooledGames": 5989,
+        "pooledNulls": 11,
+        "winRate": 0.7732509600935048,
+        "wilson": [
+          0.762472720908749,
+          0.7836788743545064
+        ],
+        "avgTurns": 16.88311905159459
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0008647669969564786,
+        "z": 0.11297475091987139,
+        "pOneSided": 0.4550251059869008,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 36856
+    },
+    {
+      "id": "c24",
+      "phase": "coordinate",
+      "label": "W_DENIAL×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 225,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DENIAL": {
+          "from": 300,
+          "to": 225
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1403,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7015,
+            "wilson": [
+              0.6810740067164597,
+              0.7211533948905336
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1376,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.688344172086043,
+            "wilson": [
+              0.6676947811664423,
+              0.7082710465854877
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1875,
+            "games": 1995,
+            "nulls": 5,
+            "winRate": 0.9398496240601504,
+            "wilson": [
+              0.9285465081699072,
+              0.9494620343779366
+            ]
+          }
+        },
+        "pooledWins": 4654,
+        "pooledGames": 5994,
+        "pooledNulls": 6,
+        "winRate": 0.7764431097764432,
+        "wilson": [
+          0.7657205129894727,
+          0.7868115845570848
+        ],
+        "avgTurns": 16.903236569903235
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.004056916679894829,
+        "z": 0.5314433978369567,
+        "pOneSided": 0.2975556823176555,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 38236
+    },
+    {
+      "id": "c25",
+      "phase": "coordinate",
+      "label": "W_DENIAL×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 375,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DENIAL": {
+          "from": 300,
+          "to": 375
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1409,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.7045,
+            "wilson": [
+              0.6841264888827439,
+              0.7240894100186464
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1350,
+            "games": 1996,
+            "nulls": 4,
+            "winRate": 0.6763527054108216,
+            "wilson": [
+              0.6555051457618314,
+              0.6965227348463127
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1860,
+            "games": 1996,
+            "nulls": 4,
+            "winRate": 0.9318637274549099,
+            "wilson": [
+              0.9199590930802384,
+              0.9421091827272057
+            ]
+          }
+        },
+        "pooledWins": 4619,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7708611481975968,
+        "wilson": [
+          0.7600479820158197,
+          0.7813272270957752
+        ],
+        "avgTurns": 16.930740987983977
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0015250448989515553,
+        "z": -0.19889151925031184,
+        "pOneSided": 0.5788262939143228,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 39493
+    },
+    {
+      "id": "c26",
+      "phase": "coordinate",
+      "label": "W_URGENCY×0.9",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 1.8,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 1.8
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1379,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6895,
+            "wilson": [
+              0.6688742480669644,
+              0.7093991643624412
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1343,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6715,
+            "wilson": [
+              0.6506042321027466,
+              0.6917381965602775
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1867,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.936308926780341,
+            "wilson": [
+              0.9247287485860176,
+              0.9462111697738764
+            ]
+          }
+        },
+        "pooledWins": 4589,
+        "pooledGames": 5994,
+        "pooledNulls": 6,
+        "winRate": 0.7655989322655989,
+        "wilson": [
+          0.7547063752510548,
+          0.7761512586017634
+        ],
+        "avgTurns": 16.993827160493826
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.006787260830949382,
+        "z": -0.8817220473981678,
+        "pOneSided": 0.8110365126187223,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 40872
+    },
+    {
+      "id": "c27",
+      "phase": "coordinate",
+      "label": "W_URGENCY×1.1",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2.2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 2.2
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1392,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.696,
+            "wilson": [
+              0.6754804468415935,
+              0.7157680430590053
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1368,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6843421710855427,
+            "wilson": [
+              0.6636302090881298,
+              0.7043469689373315
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1889,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9478173607626693,
+            "wilson": [
+              0.9371632580786377,
+              0.956748407223207
+            ]
+          }
+        },
+        "pooledWins": 4649,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7758678237650201,
+        "wilson": [
+          0.7651341372500589,
+          0.7862480073349483
+        ],
+        "avgTurns": 16.949933244325766
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0034816306684717357,
+        "z": 0.4558375963542207,
+        "pOneSided": 0.3242533195934554,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 42260
+    },
+    {
+      "id": "c28",
+      "phase": "coordinate",
+      "label": "W_URGENCY×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 1.5,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 1.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1364,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.682,
+            "wilson": [
+              0.6612574939690733,
+              0.7020446752243402
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1361,
+            "games": 1998,
+            "nulls": 2,
+            "winRate": 0.6811811811811812,
+            "wilson": [
+              0.660415756954378,
+              0.7012512200931567
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1850,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9277833500501504,
+            "wilson": [
+              0.9155804436235324,
+              0.938341108515536
+            ]
+          }
+        },
+        "pooledWins": 4575,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7635180240320427,
+        "wilson": [
+          0.7525921357107386,
+          0.7741062347065186
+        ],
+        "avgTurns": 16.873831775700936
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.008868169064505604,
+        "z": -1.1501706482833747,
+        "pOneSided": 0.8749631741195343,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 43634
+    },
+    {
+      "id": "c29",
+      "phase": "coordinate",
+      "label": "W_URGENCY×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2.5,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 2.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1376,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.688,
+            "wilson": [
+              0.6673504050505088,
+              0.7079287587316982
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1357,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.678839419709855,
+            "wilson": [
+              0.6580442640916465,
+              0.6989485205599205
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1889,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9473420260782347,
+            "wilson": [
+              0.9366501212263998,
+              0.9563135651839743
+            ]
+          }
+        },
+        "pooledWins": 4622,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.7712331052895044,
+        "wilson": [
+          0.7604266856650949,
+          0.78169201895435
+        ],
+        "avgTurns": 17.101284832304355
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0011530878070439288,
+        "z": -0.15043139835516525,
+        "pOneSided": 0.5597880081571862,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 44872
+    },
+    {
+      "id": "c30",
+      "phase": "random",
+      "label": "rand:W_NEAR_WEIGHT×1.10,W_PROP_GIFT×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.55,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 24,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_NEAR_WEIGHT": {
+          "from": 0.5,
+          "to": 0.55
+        },
+        "W_PROP_GIFT": {
+          "from": 32,
+          "to": 24
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1381,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6905,
+            "wilson": [
+              0.669890281147295,
+              0.7103792970469097
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1357,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.678839419709855,
+            "wilson": [
+              0.6580442640916465,
+              0.6989485205599205
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1858,
+            "games": 1989,
+            "nulls": 11,
+            "winRate": 0.9341377576671694,
+            "wilson": [
+              0.9223783727288448,
+              0.9442233682223677
+            ]
+          }
+        },
+        "pooledWins": 4596,
+        "pooledGames": 5988,
+        "pooledNulls": 12,
+        "winRate": 0.7675350701402806,
+        "wilson": [
+          0.7566666024578268,
+          0.7780604837855745
+        ],
+        "avgTurns": 17.00567802271209
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.004851122956267773,
+        "z": -0.6309600284831302,
+        "pOneSided": 0.7359667942293069,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 46083
+    },
+    {
+      "id": "c31",
+      "phase": "random",
+      "label": "rand:W_MONEY×0.90,W_STEAL_COST×0.90,W_HAND_AWARE×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 10.8,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 9,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 0.75,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_MONEY": {
+          "from": 12,
+          "to": 10.8
+        },
+        "W_STEAL_COST": {
+          "from": 10,
+          "to": 9
+        },
+        "W_HAND_AWARE": {
+          "from": 1,
+          "to": 0.75
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1390,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.695,
+            "wilson": [
+              0.6744638021324111,
+              0.7147885220033888
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1370,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6853426713356678,
+            "wilson": [
+              0.6646461880494394,
+              0.7053281524076391
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1863,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9347717009533367,
+            "wilson": [
+              0.9230723570376675,
+              0.9447981841209303
+            ]
+          }
+        },
+        "pooledWins": 4623,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7715287049399199,
+        "wilson": [
+          0.7607260116297775,
+          0.7819834555449391
+        ],
+        "avgTurns": 16.895861148197596
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0008574881566284498,
+        "z": -0.11188839843568182,
+        "pOneSided": 0.5445442336456419,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 47358
+    },
+    {
+      "id": "c32",
+      "phase": "random",
+      "label": "rand:W_URGENCY×0.90,W_DEAL_BREAKER×0.90,W_STEAL_COST×1.10,W_HAND_AWARE×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1080,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 11,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 1.8,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1.25,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 1.8
+        },
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1080
+        },
+        "W_STEAL_COST": {
+          "from": 10,
+          "to": 11
+        },
+        "W_HAND_AWARE": {
+          "from": 1,
+          "to": 1.25
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1369,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6845,
+            "wilson": [
+              0.6637957304537841,
+              0.7044968531516266
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1365,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6825,
+            "wilson": [
+              0.6617650870672421,
+              0.7025351650085706
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1867,
+            "games": 1989,
+            "nulls": 11,
+            "winRate": 0.9386626445449975,
+            "wilson": [
+              0.9272480932420414,
+              0.9483859762193748
+            ]
+          }
+        },
+        "pooledWins": 4601,
+        "pooledGames": 5989,
+        "pooledNulls": 11,
+        "winRate": 0.7682417765904158,
+        "wilson": [
+          0.7573851221580534,
+          0.7787545281874522
+        ],
+        "avgTurns": 16.921188846218065
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.004144416506132509,
+        "z": -0.5393536518854467,
+        "pOneSided": 0.7051786706636644,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 48613
+    },
+    {
+      "id": "c33",
+      "phase": "random",
+      "label": "rand:W_URGENCY_THRESHOLD×1.10,W_JSN_RENT_DESPERATE×0.90,W_COMPLETE×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 750,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2.2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 3.6
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY_THRESHOLD": {
+          "from": 2,
+          "to": 2.2
+        },
+        "W_JSN_RENT_DESPERATE": {
+          "from": 4,
+          "to": 3.6
+        },
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 750
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1416,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.708,
+            "wilson": [
+              0.6876890263480684,
+              0.7275134527301181
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1380,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6903451725862931,
+            "wilson": [
+              0.6697277262972214,
+              0.7102324263179429
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1864,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9352734570998494,
+            "wilson": [
+              0.9236117991509611,
+              0.9452603237054538
+            ]
+          }
+        },
+        "pooledWins": 4660,
+        "pooledGames": 5992,
+        "pooledNulls": 8,
+        "winRate": 0.7777036048064085,
+        "wilson": [
+          0.766999605620562,
+          0.7880517486380295
+        ],
+        "avgTurns": 16.929739652870495
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.00531741170986022,
+        "z": 0.6972041187895841,
+        "pOneSided": 0.24283740193659842,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 49864
+    },
+    {
+      "id": "c34",
+      "phase": "random",
+      "label": "rand:W_COLOR×1.10,W_DTR_ACTION_COST×0.90,W_DENIAL×1.10,W_NEAR_WEIGHT×0.75",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 22,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 18,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 330,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.375,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_COLOR": {
+          "from": 20,
+          "to": 22
+        },
+        "W_DTR_ACTION_COST": {
+          "from": 20,
+          "to": 18
+        },
+        "W_DENIAL": {
+          "from": 300,
+          "to": 330
+        },
+        "W_NEAR_WEIGHT": {
+          "from": 0.5,
+          "to": 0.375
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1388,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.694,
+            "wilson": [
+              0.6734472693105824,
+              0.7138088890604184
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1387,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6938469234617308,
+            "wilson": [
+              0.6732864464633828,
+              0.7136637746624415
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1857,
+            "games": 1991,
+            "nulls": 9,
+            "winRate": 0.9326971371170266,
+            "wilson": [
+              0.9208374915048645,
+              0.9428902350474593
+            ]
+          }
+        },
+        "pooledWins": 4632,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.773288814691152,
+        "wilson": [
+          0.7625120902094586,
+          0.7837152241726899
+        ],
+        "avgTurns": 16.941569282136896
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0009026215946036364,
+        "z": 0.11792853993764522,
+        "pOneSided": 0.45306196376803576,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 51192
+    },
+    {
+      "id": "c35",
+      "phase": "random",
+      "label": "rand:W_URGENCY×1.10,W_DEAL_BREAKER×0.90,W_PASSGO_EARLY×0.90",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1080,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 58.5,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2.2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_URGENCY": {
+          "from": 2,
+          "to": 2.2
+        },
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1080
+        },
+        "W_PASSGO_EARLY": {
+          "from": 65,
+          "to": 58.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1326,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.663,
+            "wilson": [
+              0.6419886897510768,
+              0.6833863299111561
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1374,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6873436718359179,
+            "wilson": [
+              0.6666784738048196,
+              0.7072901915154933
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1885,
+            "games": 1994,
+            "nulls": 6,
+            "winRate": 0.9453360080240722,
+            "wilson": [
+              0.9344747095683045,
+              0.954484655378346
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5993,
+        "pooledNulls": 7,
+        "winRate": 0.765059235775071,
+        "wilson": [
+          0.7541575563249124,
+          0.7756213192752036
+        ],
+        "avgTurns": 16.89921575171033
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.0073269573214773676,
+        "z": -0.9514094842006594,
+        "pOneSided": 0.8293017747207472,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 52490
+    },
+    {
+      "id": "c36",
+      "phase": "random",
+      "label": "rand:W_JSN_RENT_DESPERATE×1.25,W_HAND_AWARE×0.90,W_JSN_RENT_LOW×0.90",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 0.9,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 3.6,
+        "W_JSN_RENT_DESPERATE": 5
+      },
+      "changedVsIncumbent": {
+        "W_JSN_RENT_DESPERATE": {
+          "from": 4,
+          "to": 5
+        },
+        "W_HAND_AWARE": {
+          "from": 1,
+          "to": 0.9
+        },
+        "W_JSN_RENT_LOW": {
+          "from": 4,
+          "to": 3.6
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1374,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.687,
+            "wilson": [
+              0.6663346470193717,
+              0.7069483509980367
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1353,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6768384192096047,
+            "wilson": [
+              0.6560138193083844,
+              0.6969846404799482
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1870,
+            "games": 1995,
+            "nulls": 5,
+            "winRate": 0.9373433583959899,
+            "wilson": [
+              0.9258453380416153,
+              0.9471603068278932
+            ]
+          }
+        },
+        "pooledWins": 4597,
+        "pooledGames": 5994,
+        "pooledNulls": 6,
+        "winRate": 0.7669336002669336,
+        "wilson": [
+          0.7560614240178036,
+          0.7774638361357822
+        ],
+        "avgTurns": 17.005672339005674
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.005452592829614744,
+        "z": -0.7090472977508896,
+        "pOneSided": 0.7608525652301361,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 54042
+    },
+    {
+      "id": "c37",
+      "phase": "random",
+      "label": "rand:W_STEAL_COST×1.10,W_MONEY×0.90,W_PASSGO_EARLY×1.10,W_COMPLETE×0.90",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 900,
+        "W_COLOR": 20,
+        "W_MONEY": 10.8,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 11,
+        "W_PASSGO_EARLY": 71.5,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_STEAL_COST": {
+          "from": 10,
+          "to": 11
+        },
+        "W_MONEY": {
+          "from": 12,
+          "to": 10.8
+        },
+        "W_PASSGO_EARLY": {
+          "from": 65,
+          "to": 71.5
+        },
+        "W_COMPLETE": {
+          "from": 1000,
+          "to": 900
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1402,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.701,
+            "wilson": [
+              0.680565359639938,
+              0.7206639590846556
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1331,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6655,
+            "wilson": [
+              0.6445218908617337,
+              0.6858435432124964
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1851,
+            "games": 1987,
+            "nulls": 13,
+            "winRate": 0.9315551082033215,
+            "wilson": [
+              0.9195990805861505,
+              0.9418456471109198
+            ]
+          }
+        },
+        "pooledWins": 4584,
+        "pooledGames": 5987,
+        "pooledNulls": 13,
+        "winRate": 0.7656589276766327,
+        "wilson": [
+          0.7547608212938777,
+          0.7762163288948369
+        ],
+        "avgTurns": 16.90045097711709
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.00672726541991564,
+        "z": -0.8737093429585285,
+        "pOneSided": 0.8088618029011055,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 55417
+    },
+    {
+      "id": "c38",
+      "phase": "random",
+      "label": "rand:W_DEAL_BREAKER×0.90,W_MONEY×1.25,W_PASSGO_EARLY×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 15,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1080,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 81.25,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DEAL_BREAKER": {
+          "from": 1200,
+          "to": 1080
+        },
+        "W_MONEY": {
+          "from": 12,
+          "to": 15
+        },
+        "W_PASSGO_EARLY": {
+          "from": 65,
+          "to": 81.25
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1331,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6655,
+            "wilson": [
+              0.6445218908617337,
+              0.6858435432124964
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1385,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6925,
+            "wilson": [
+              0.671922679196764,
+              0.7123392305270385
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1869,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.9359038557836755,
+            "wilson": [
+              0.9243023239869638,
+              0.9458315236899338
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5997,
+        "pooledNulls": 3,
+        "winRate": 0.7645489411372353,
+        "wilson": [
+          0.75364322468444,
+          0.7751159413632023
+        ],
+        "avgTurns": 17.093546773386695
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.007837251959313063,
+        "z": -1.0174565876448287,
+        "pOneSided": 0.8455318812604594,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 56687
+    },
+    {
+      "id": "c39",
+      "phase": "random",
+      "label": "rand:W_DTR_ACTION_COST×0.90,W_URGENCY×1.25,W_DENIAL×0.90,W_COLOR×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 25,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 18,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 270,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2.5,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "changedVsIncumbent": {
+        "W_DTR_ACTION_COST": {
+          "from": 20,
+          "to": 18
+        },
+        "W_URGENCY": {
+          "from": 2,
+          "to": 2.5
+        },
+        "W_DENIAL": {
+          "from": 300,
+          "to": 270
+        },
+        "W_COLOR": {
+          "from": 20,
+          "to": 25
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1397,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.6985,
+            "wilson": [
+              0.678022550160847,
+              0.7182163541517494
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1377,
+            "games": 1999,
+            "nulls": 1,
+            "winRate": 0.6888444222111055,
+            "wilson": [
+              0.6682029760937491,
+              0.7087614328739895
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1865,
+            "games": 1992,
+            "nulls": 8,
+            "winRate": 0.9362449799196787,
+            "wilson": [
+              0.9246536847315047,
+              0.9461569046459289
+            ]
+          }
+        },
+        "pooledWins": 4639,
+        "pooledGames": 5991,
+        "pooledNulls": 9,
+        "winRate": 0.7743281589050242,
+        "wilson": [
+          0.7635688881610595,
+          0.784735841024779
+        ],
+        "avgTurns": 16.729761308629612
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": 0.0019419658084758318,
+        "z": 0.25393662729437483,
+        "pOneSided": 0.39977220344353337,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 58952
+    },
+    {
+      "id": "c40",
+      "phase": "random",
+      "label": "rand:W_PASSGO_LATE×0.90,W_PROP_GIFT×0.90,W_JSN_RENT_DESPERATE×1.25,W_JSN_RENT×1.25",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 18,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 28.8,
+        "W_JSN_RENT": 7.5,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 5
+      },
+      "changedVsIncumbent": {
+        "W_PASSGO_LATE": {
+          "from": 20,
+          "to": 18
+        },
+        "W_PROP_GIFT": {
+          "from": 32,
+          "to": 28.8
+        },
+        "W_JSN_RENT_DESPERATE": {
+          "from": 4,
+          "to": 5
+        },
+        "W_JSN_RENT": {
+          "from": 6,
+          "to": 7.5
+        }
+      },
+      "eval": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1360,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.68,
+            "wilson": [
+              0.6592273915492387,
+              0.7000824461145768
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1384,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.692,
+            "wilson": [
+              0.6714145381055726,
+              0.7118492887358304
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1991,
+            "nulls": 9,
+            "winRate": 0.9372174786539428,
+            "wilson": [
+              0.9256973564569944,
+              0.9470536429206002
+            ]
+          }
+        },
+        "pooledWins": 4610,
+        "pooledGames": 5991,
+        "pooledNulls": 9,
+        "winRate": 0.7694875646803538,
+        "wilson": [
+          0.75865205021071,
+          0.7799776944017248
+        ],
+        "avgTurns": 17.0100150225338
+      },
+      "gate": {
+        "incumbentId": "c1-default",
+        "incumbentWinRate": 0.7723861930965483,
+        "incumbentWilson": [
+          0.761601577923695,
+          0.7828220575876975
+        ],
+        "diff": -0.002898628416194482,
+        "z": -0.37761650162585736,
+        "pOneSided": 0.6471422857899798,
+        "nonOverlap": false,
+        "provisionalAccept": false
+      },
+      "kept": false,
+      "elapsedMs": 61658
+    }
+  ]
+}

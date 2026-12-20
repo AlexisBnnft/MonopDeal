@@ -1,0 +1,258 @@
+{
+  "generatedAt": "2026-12-20T01:38:58.113Z",
+  "wallTimeMs": 81406,
+  "protocol": {
+    "panelN": 2000,
+    "confirmN": 2000,
+    "finalPanelN": 2000,
+    "finalHardN": 300,
+    "maxConfigs": 40,
+    "totalBudgetMs": 2700000,
+    "seed": 12648430,
+    "gate": "Wilson 95% CI non-overlap (candidate entirely above incumbent); accepted changes confirmed by fresh independent re-evals of BOTH candidate and incumbent",
+    "note": "Spec suggested N=200 games/opponent for the training signal (600 games/config) and 300/opponent for confirmation and final panel evals. Measured on this machine (background training run active): ~1.4 ms/game vs the heuristic panel, so N=200 would cost ~1 s/config, leave ~95% of the 45-min time-box unused, and give Wilson 95% CIs of ±3.8pp — too noisy for the specified CI-non-overlap gate to detect realistic (+2-5pp) improvements. N was therefore scaled to 2000/opponent (pooled n=6000/eval, Wilson ±1.2pp, ~9 s/config). Every other protocol element is unchanged: panel composition (Medium/Aggressive/Hoarder), seat alternation, Wilson 95% non-overlap acceptance gate, fresh independent confirmation re-evals, coordinate-wise ±10%/±25% then random search, and final validation of BOTH best and default configs including the 300-game HardAI head-to-head."
+  },
+  "defaultWeights": {
+    "W_WIN": 1000000,
+    "W_COMPLETE": 1000,
+    "W_COLOR": 20,
+    "W_MONEY": 12,
+    "W_DTR_ACTION_COST": 20,
+    "W_DEAL_BREAKER": 1200,
+    "W_DENIAL": 300,
+    "W_STEAL_COST": 10,
+    "W_PASSGO_EARLY": 65,
+    "W_PASSGO_LATE": 20,
+    "W_URGENCY": 2,
+    "W_URGENCY_THRESHOLD": 2,
+    "W_NEAR_WEIGHT": 0.5,
+    "W_USE_REARRANGE": 1,
+    "W_HAND_AWARE": 1,
+    "W_PROP_GIFT": 32,
+    "W_JSN_RENT": 6,
+    "W_JSN_RENT_LOW": 4,
+    "W_JSN_RENT_DESPERATE": 4
+  },
+  "incumbent": {
+    "id": "c1-default",
+    "weights": {
+      "W_WIN": 1000000,
+      "W_COMPLETE": 1000,
+      "W_COLOR": 20,
+      "W_MONEY": 12,
+      "W_DTR_ACTION_COST": 20,
+      "W_DEAL_BREAKER": 1200,
+      "W_DENIAL": 300,
+      "W_STEAL_COST": 10,
+      "W_PASSGO_EARLY": 65,
+      "W_PASSGO_LATE": 20,
+      "W_URGENCY": 2,
+      "W_URGENCY_THRESHOLD": 2,
+      "W_NEAR_WEIGHT": 0.5,
+      "W_USE_REARRANGE": 1,
+      "W_HAND_AWARE": 1,
+      "W_PROP_GIFT": 32,
+      "W_JSN_RENT": 6,
+      "W_JSN_RENT_LOW": 4,
+      "W_JSN_RENT_DESPERATE": 4
+    },
+    "panelWinRate": 0.7723861930965483,
+    "wilson": [
+      0.761601577923695,
+      0.7828220575876975
+    ]
+  },
+  "configsTried": 40,
+  "finalValidation": {
+    "best": {
+      "configId": "c1-default",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "panel": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1386,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.693,
+            "wilson": [
+              0.6724308480695134,
+              0.7128291445366886
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1333,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6675012518778167,
+            "wilson": [
+              0.6465342430462732,
+              0.6878250585596112
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9362769693928751,
+            "wilson": [
+              0.9246912353615345,
+              0.9461840508905147
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.7654424040066778,
+        "wilson": [
+          0.7545437740707149,
+          0.7760007768563567
+        ],
+        "avgTurns": 16.925542570951585
+      },
+      "hardAI": {
+        "wins": 164,
+        "games": 297,
+        "nulls": 3,
+        "winRate": 0.5521885521885522,
+        "wilson": [
+          0.4953256695749912,
+          0.6077185902614144
+        ],
+        "avgTurns": 17.646464646464647
+      }
+    },
+    "default": {
+      "configId": "c1-default",
+      "weights": {
+        "W_WIN": 1000000,
+        "W_COMPLETE": 1000,
+        "W_COLOR": 20,
+        "W_MONEY": 12,
+        "W_DTR_ACTION_COST": 20,
+        "W_DEAL_BREAKER": 1200,
+        "W_DENIAL": 300,
+        "W_STEAL_COST": 10,
+        "W_PASSGO_EARLY": 65,
+        "W_PASSGO_LATE": 20,
+        "W_URGENCY": 2,
+        "W_URGENCY_THRESHOLD": 2,
+        "W_NEAR_WEIGHT": 0.5,
+        "W_USE_REARRANGE": 1,
+        "W_HAND_AWARE": 1,
+        "W_PROP_GIFT": 32,
+        "W_JSN_RENT": 6,
+        "W_JSN_RENT_LOW": 4,
+        "W_JSN_RENT_DESPERATE": 4
+      },
+      "panel": {
+        "nPerOpponent": 2000,
+        "perOpponent": {
+          "MediumAI": {
+            "wins": 1386,
+            "games": 2000,
+            "nulls": 0,
+            "winRate": 0.693,
+            "wilson": [
+              0.6724308480695134,
+              0.7128291445366886
+            ]
+          },
+          "AggressiveAI": {
+            "wins": 1333,
+            "games": 1997,
+            "nulls": 3,
+            "winRate": 0.6675012518778167,
+            "wilson": [
+              0.6465342430462732,
+              0.6878250585596112
+            ]
+          },
+          "HoarderAI": {
+            "wins": 1866,
+            "games": 1993,
+            "nulls": 7,
+            "winRate": 0.9362769693928751,
+            "wilson": [
+              0.9246912353615345,
+              0.9461840508905147
+            ]
+          }
+        },
+        "pooledWins": 4585,
+        "pooledGames": 5990,
+        "pooledNulls": 10,
+        "winRate": 0.7654424040066778,
+        "wilson": [
+          0.7545437740707149,
+          0.7760007768563567
+        ],
+        "avgTurns": 16.925542570951585
+      },
+      "hardAI": {
+        "wins": 164,
+        "games": 297,
+        "nulls": 3,
+        "winRate": 0.5521885521885522,
+        "wilson": [
+          0.4953256695749912,
+          0.6077185902614144
+        ],
+        "avgTurns": 17.646464646464647
+      }
+    },
+    "comparison": {
+      "panelDiff": 0,
+      "panelNonOverlap": false,
+      "hardDiff": 0,
+      "hardNonOverlap": false,
+      "panelZ": 0,
+      "hardZ": 0
+    }
+  },
+  "final": true,
+  "bestWeights": {
+    "W_WIN": 1000000,
+    "W_COMPLETE": 1000,
+    "W_COLOR": 20,
+    "W_MONEY": 12,
+    "W_DTR_ACTION_COST": 20,
+    "W_DEAL_BREAKER": 1200,
+    "W_DENIAL": 300,
+    "W_STEAL_COST": 10,
+    "W_PASSGO_EARLY": 65,
+    "W_PASSGO_LATE": 20,
+    "W_URGENCY": 2,
+    "W_URGENCY_THRESHOLD": 2,
+    "W_NEAR_WEIGHT": 0.5,
+    "W_USE_REARRANGE": 1,
+    "W_HAND_AWARE": 1,
+    "W_PROP_GIFT": 32,
+    "W_JSN_RENT": 6,
+    "W_JSN_RENT_LOW": 4,
+    "W_JSN_RENT_DESPERATE": 4
+  },
+  "improvedOverDefault": false,
+  "note": "Final validated result"
+}

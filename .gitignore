@@ -20,3 +20,9 @@ packages/ai/data/leaderboard.json
 packages/python-rl/logs/
 packages/python-rl/**/*.egg-info/
 __pycache__/
+
+# tsc build artifacts accidentally emitted into src trees
+packages/**/src/**/*.js
+packages/**/src/**/*.d.ts
+packages/**/src/**/*.js.map
+packages/**/src/**/*.d.ts.map

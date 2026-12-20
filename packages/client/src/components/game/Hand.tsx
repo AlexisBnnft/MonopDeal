@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { SortableContext, useSortable, type SortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AnyCard } from '@monopoly-deal/shared';
@@ -15,6 +15,13 @@ interface HandProps {
   discardMode: boolean;
   onCardClick: (card: AnyCard) => void;
 }
+
+/**
+ * No make-room shifting: while reordering, only the held card moves.
+ * The default sorting strategy shifts every other card to open a gap, which
+ * makes the whole fan react during a drag in a tightly overlapped hand.
+ */
+const noShiftStrategy: SortingStrategy = () => null;
 
 /**
  * The player's hand. Each card is sortable: dragging it inside the hand reorders it,
@@ -59,7 +66,7 @@ export function Hand({ cards, selectedId, extraSelectedIds, freshIds, discardMod
       className="hand"
       style={{ '--overlap': `${overlap}px`, '--arc-max': `${arcAt(0, mid, step)}px` } as React.CSSProperties}
     >
-      <SortableContext items={cards.map(c => c.id)} strategy={horizontalListSortingStrategy}>
+      <SortableContext items={cards.map(c => c.id)} strategy={noShiftStrategy}>
         <AnimatePresence initial={false}>
           {cards.map((card, i) => (
             <HandCard

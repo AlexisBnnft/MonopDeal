@@ -1208,6 +1208,11 @@ input:focus { border-color: var(--mono-red); }
   transform: translateY(calc(var(--arc, 0px) - 14px)) rotate(0deg) scale(1.06);
 }
 .is-reordering .hand-slot-dragging .mcard { box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5); }
+/* While reordering, only the held card moves: no hover lift on the others. */
+.is-reordering .hand-slot:not(.hand-slot-dragging):hover { z-index: auto; }
+.is-reordering .hand-slot:not(.hand-slot-dragging):hover .hand-card {
+  transform: translateY(var(--arc, 0px)) rotate(var(--fan, 0deg));
+}
 .hand-card.fresh .mcard { animation: freshGlow 1.2s ease-in-out 2; }
 @keyframes freshGlow {
   50% { box-shadow: 0 0 0 0.25em #fff, 0 0 1.6em 0.4em rgba(253, 226, 59, 0.85); }

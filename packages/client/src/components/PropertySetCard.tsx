@@ -53,26 +53,25 @@ export function PropertySetCard({
       className={classes}
       style={{ '--set-color': COLOR_HEX[set.color] } as React.CSSProperties}
       onClick={() => onClickSet?.(set.color)}
-      layout
-      initial={{ scale: 0.9, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: 0.15 } }}
+      transition={{ duration: 0.18, ease: 'easeOut' }}
       title={`${COLOR_NAMES[set.color]} — ${propCount}/${needed} — loyer ${currentRent}M`}
     >
       <div className={`pset-cascade pset-cascade-${size}`}>
         <AnimatePresence>
-          {properties.map((c, i) => {
+          {properties.map((c) => {
             const isSelectable = selectableCardIds?.has(c.id);
             const isWild = c.type === 'property_wildcard';
             const interactiveWild = isWild && wildcardsInteractive && !isSelectable;
             return (
               <motion.div
                 key={c.id}
-                layoutId={c.id}
-                initial={isWild ? { y: -10, opacity: 0, rotate: -180 } : { y: -20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1, rotate: 0 }}
-                exit={{ y: 20, opacity: 0, transition: { duration: 0.2 } }}
-                transition={{ type: 'spring', stiffness: 500, damping: 30, delay: i * 0.03 }}
+                initial={{ y: -8, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
                 className={`pset-card ${isSelectable ? 'pset-card-selectable' : ''} ${interactiveWild ? 'pset-card-wild' : ''}`}
                 onClick={(e) => {
                   if (isSelectable && onClickCard) {
@@ -93,10 +92,10 @@ export function PropertySetCard({
           {buildings.map(c => (
             <motion.div
               key={c.id}
-              layoutId={c.id}
-              initial={{ y: -20, opacity: 0 }}
+              initial={{ y: -8, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              exit={{ opacity: 0 }}
+              exit={{ opacity: 0, transition: { duration: 0.12 } }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
               className={`pset-card pset-building ${c.type === 'action' && isOrphan(c.actionType) ? 'pset-orphan' : ''}`}
             >
               <Card card={c} size={size} />
@@ -115,7 +114,7 @@ export function PropertySetCard({
             initial={{ opacity: 0, scale: 0.5 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
           >
             COMPLET
           </motion.div>

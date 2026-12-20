@@ -4,7 +4,7 @@ import {
   type CollisionDetection, type DragStartEvent, type DragEndEvent, type DragOverEvent,
   PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
-import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
 import {
@@ -589,7 +589,6 @@ export function Game() {
           </div>
         </header>
 
-        <LayoutGroup>
         <div className="board">
           <div className="board-opponents">
             {opponents.map(p => (
@@ -619,14 +618,14 @@ export function Game() {
               </div>
               <DropZone id="drop-discard" className={`pile discard-pile ${isDiscardPhase ? 'discard-pile-active' : ''}`}>
                 <div className="pile-stack">
-                  <AnimatePresence mode="popLayout">
+                  <AnimatePresence mode="wait">
                     {topDiscard ? (
                       <motion.div
                         key={topDiscard.id}
-                        initial={{ y: -30, rotate: -8, opacity: 0 }}
+                        initial={{ y: -12, opacity: 0 }}
                         animate={{ y: 0, rotate: 3, opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+                        exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                        transition={{ duration: 0.15, ease: 'easeOut' }}
                       >
                         <Card card={topDiscard} size="sm" />
                       </motion.div>
@@ -700,7 +699,6 @@ export function Game() {
             </div>
           )}
         </div>
-        </LayoutGroup>
 
         <div className="dock">
           {targeting && (

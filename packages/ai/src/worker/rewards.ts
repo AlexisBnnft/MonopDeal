@@ -73,17 +73,22 @@ import {
 } from '../../../server/src/game/ai/decisions/types.js';
 
 export const REWARD = {
-  win: 1,
-  lose: -1,
-  completeSet: 0.15,
-  propertyPlayed: 0.02,
-  rentCollected: 0.05,
-  actionPlayed: 0.03,
+  // Rebalanced so that WINNING dominates shaping. Evidence from v2-v5 runs:
+  // eval rew≈1.2 at wr=0.50 meant accumulated shaping ≈ the win bonus, so the
+  // policy optimized card-play farming instead of winning — fine vs weak bots,
+  // actively harmful vs HeuristicAI (every burst from the champion regressed
+  // the bar matchup). Win/lose ×3, shaping ÷3.
+  win: 3,
+  lose: -3,
+  completeSet: 0.05,
+  propertyPlayed: 0.005,
+  rentCollected: 0.015,
+  actionPlayed: 0.01,
   unusedAction: -0.01,
-  jsnBlock: 0.10,
-  dtrCombo: 0.08,
-  terminalSetMargin: 0.1,
-  truncated: -1,     // episode cap hit with no winner (see truncation())
+  jsnBlock: 0.03,
+  dtrCombo: 0.025,
+  terminalSetMargin: 0.03,
+  truncated: -3,     // loss-equivalent (see truncation())
   step: -0.001,      // per agent decision — long episodes bleed reward
 } as const;
 

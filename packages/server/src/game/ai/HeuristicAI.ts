@@ -1,7 +1,8 @@
 import {
   SET_SIZE, RENT_VALUES, PROPERTY_COLORS,
-  type GameState, type AnyCard, type PendingAction,
+  type AnyCard, type PendingAction,
   type PropertyColor, type Player, type PropertySet, type WildcardCard, type RentCard,
+  type ActionCard, type GameState,
 } from '@monopoly-deal/shared';
 import { buildDeck } from '../deck.js';
 import type { AIStrategy, AIAction, AIResponse, PlayCardOpts } from './types.js';
@@ -28,7 +29,7 @@ import type { AIStrategy, AIAction, AIResponse, PlayCardOpts } from './types.js'
 export const weights = {
   W_WIN: 1_000_000,        // a move that wins the game now
   W_COMPLETE: 1000,        // completing a set (non-winning)
-  W_COLOR: 20,             // multiplier on colorValue for property plays
+  W_COLOR: 26,              // multiplier on colorValue for property plays (sweepé 4j : 20 => 26)
   W_MONEY: 12,             // points per M of expected income
   W_DTR_ACTION_COST: 20,   // opportunity cost per extra Double-the-Rent
   W_DEAL_BREAKER: 1200,    // stealing a complete set
@@ -45,12 +46,15 @@ export const weights = {
   W_JSN_RENT: 6,             // JSN any rent >= this
   W_JSN_RENT_LOW: 4,         // JSN rent >= this when bank can't cover it
   W_JSN_RENT_DESPERATE: 4,   // JSN rent >= this vs a 2-set opponent
+  W_JSN_RISK: 1.5,          // scaler on the estimated P(opponent holds a JSN) — 0 disables JSN-aware discounting (sweepé 4j : 1 => 1.5)
+  W_FAIR_INFO: 1,            // 1 = n'utilise que les infos publiques sur les adversaires (banques masquées, règle 6.1) — mesuré neutre (0.0pp) donc adopté par défaut
 };
 
 // ─── Deck profile (static, for card counting) ───────────────────────────
 interface DeckProfile {
   realProps: Record<PropertyColor, number>;
   wcPerColor: Record<PropertyColor, number>;
+  jsn: number;
 }
 
 function emptyColorRecord(): Record<PropertyColor, number> {
@@ -62,15 +66,18 @@ function emptyColorRecord(): Record<PropertyColor, number> {
 function computeDeckProfile(): DeckProfile {
   const realProps = emptyColorRecord();
   const wcPerColor = emptyColorRecord();
+  let jsn = 0;
   for (const c of buildDeck()) {
     if (c.type === 'property') realProps[c.color]++;
     else if (c.type === 'property_wildcard') {
       const wc = c as WildcardCard;
       const colors = wc.colors === 'all' ? PROPERTY_COLORS : wc.colors;
       for (const col of colors) wcPerColor[col]++;
+    } else if (c.type === 'action' && (c as ActionCard).actionType === 'just_say_no') {
+      jsn++;
     }
   }
-  return { realProps, wcPerColor };
+  return { realProps, wcPerColor, jsn };
 }
 
 const DECK_PROFILE = computeDeckProfile();
@@ -86,10 +93,11 @@ function cardColor(card: AnyCard): PropertyColor | null {
   return null;
 }
 
-/** Cards a player could pay with (mirrors GameEngine.getPlayerTotalValue). */
+/** Cards a player could pay with (mirrors GameEngine.getPlayerTotalValue).
+ *  Utilise le total public bankTotal (règle 6.1) plutôt que le contenu de la
+ *  banque : identique en sim, et correct même avec un état filtré en live. */
 function payableValue(p: Player): number {
-  let total = 0;
-  for (const c of p.bank) total += c.value;
+  let total = p.bankTotal ?? p.bank.reduce((s, c) => s + c.value, 0);
   for (const s of p.propertySets) {
     for (const c of s.cards) {
       if (c.type === 'property_wildcard' && (c as WildcardCard).colors === 'all') continue;
@@ -100,12 +108,20 @@ function payableValue(p: Player): number {
   return total;
 }
 
+/** Total public de la banque (règle 6.1) — pas le contenu, confidentiel. */
 function bankTotal(p: Player): number {
-  return p.bank.reduce((s, c) => s + c.value, 0);
+  return p.bankTotal ?? p.bank.reduce((s, c) => s + c.value, 0);
 }
 
 function completeSetCount(p: Player): number {
   return p.propertySets.filter(s => s.isComplete).length;
+}
+
+/** Menace d'un joueur : sets complets + sets à une carte de la complétion. */
+function threatLevel(p: Player): number {
+  const complete = completeSetCount(p);
+  const near = p.propertySets.filter(s => !s.isComplete && countProps(s) >= SET_SIZE[s.color] - 1).length;
+  return complete + weights.W_NEAR_WEIGHT * near;
 }
 
 /** Props in the non-complete set of `color` (0 if none — a new set would start). */
@@ -132,6 +148,8 @@ interface Analysis {
   colorVal: Record<PropertyColor, number>;
   avail: Record<PropertyColor, number>;
   handCnt: Record<PropertyColor, number>;
+  /** Just Say No cards already seen (discard, table, banks, my hand). */
+  jsnSeen: number;
 }
 
 export class HeuristicAI implements AIStrategy {
@@ -158,14 +176,10 @@ export class HeuristicAI implements AIStrategy {
     const opponents = state.players.filter(p => p.id !== myId);
     const myComplete = completeSetCount(me);
     // Race threat: complete sets + sets one card away from completion.
-    const oppThreat = opponents.reduce((m, o) => {
-      const complete = completeSetCount(o);
-      const near = o.propertySets.filter(s => !s.isComplete && countProps(s) >= SET_SIZE[s.color] - 1).length;
-      return Math.max(m, complete + weights.W_NEAR_WEIGHT * near);
-    }, 0);
+    const oppThreat = opponents.reduce((m, o) => Math.max(m, threatLevel(o)), 0);
     // Urgency: an opponent close to winning changes our priorities.
     const urgency = oppThreat >= weights.W_URGENCY_THRESHOLD ? weights.W_URGENCY : 1;
-    const { colorVal, avail, handCnt } = this.analyze(state, hand, myId);
+    const { colorVal, avail, handCnt, jsnSeen } = this.analyze(state, hand, myId);
     const actionsLeft = state.actionsRemaining;
 
     interface Cand { score: number; action: AIAction }
@@ -222,33 +236,34 @@ export class HeuristicAI implements AIStrategy {
         const base = rentAmountFor(set);
         if (base <= 0) continue;
 
-        let payers: Player[];
-        let targetPlayerId: string | undefined;
-        if (rc.colors === 'all') {
-          const richest = [...opponents].sort((a, b) => payableValue(b) - payableValue(a))[0];
-          if (!richest || payableValue(richest) <= 0) continue;
-          payers = [richest];
-          targetPlayerId = richest.id;
-        } else {
-          payers = opponents.filter(o => payableValue(o) > 0);
-          if (payers.length === 0) continue;
-        }
+        // Payeurs potentiels : tous les adversaires solvables. Pour un loyer
+        // sauvage (une seule cible), le choix de la cible est optimisé plus bas.
+        const payers = opponents.filter(o => payableValue(o) > 0);
+        if (payers.length === 0) continue;
 
         const maxDtr = Math.min(dtrCards.length, actionsLeft - 1);
+        // Chaque payeur peut détenir un Just Say No : on décompte son paiement espéré.
+        const payerRisk = new Map(payers.map(p => [p.id, this.jsnRisk(state, myId, p.id, jsnSeen)]));
         let bestScore = -Infinity;
         let bestK = 0;
-        for (let k = 0; k <= maxDtr; k++) {
-          const amount = base * Math.pow(2, k);
-          const expected = payers.reduce((s, p) => s + Math.min(amount, payableValue(p)), 0);
-          // Payers who can't cover from their bank pay with properties — which I receive.
-          const gift = payers.reduce((s, p) => s + Math.max(0, Math.min(amount, payableValue(p)) - bankTotal(p)), 0);
-          const score = expected * weights.W_MONEY + gift * weights.W_PROP_GIFT - k * weights.W_DTR_ACTION_COST;
-          if (score > bestScore) { bestScore = score; bestK = k; }
+        let bestTarget: string | undefined;
+        // Loyer sauvage : un seul payeur (la cible choisie) ; loyer 2 couleurs : tous.
+        const targetCandidates = rc.colors === 'all' ? payers : [null];
+        for (const cand of targetCandidates) {
+          const effectivePayers = cand ? [cand] : payers;
+          for (let k = 0; k <= maxDtr; k++) {
+            const amount = base * Math.pow(2, k);
+            const expected = effectivePayers.reduce((s, p) => s + Math.min(amount, payableValue(p)) * (1 - (payerRisk.get(p.id) ?? 0)), 0);
+            // Payers who can't cover from their bank pay with properties — which I receive.
+            const gift = effectivePayers.reduce((s, p) => s + Math.max(0, Math.min(amount, payableValue(p)) - bankTotal(p)) * (1 - (payerRisk.get(p.id) ?? 0)), 0);
+            const score = expected * weights.W_MONEY + gift * weights.W_PROP_GIFT - k * weights.W_DTR_ACTION_COST;
+            if (score > bestScore) { bestScore = score; bestK = k; bestTarget = cand?.id; }
+          }
         }
         if (bestScore <= 0) continue;
 
         const opts: PlayCardOpts = { color: C };
-        if (targetPlayerId) opts.targetPlayerId = targetPlayerId;
+        if (rc.colors === 'all' && bestTarget) opts.targetPlayerId = bestTarget;
         if (bestK > 0) opts.doubleTheRentCardIds = dtrCards.slice(0, bestK).map(c => c.id);
         add(bestScore, { type: 'play-card', cardId: card.id, opts });
       }
@@ -258,6 +273,7 @@ export class HeuristicAI implements AIStrategy {
     const slyDeal = hand.find(c => c.type === 'action' && c.actionType === 'sly_deal');
     if (slyDeal) {
       for (const opp of opponents) {
+        const pJsn = this.jsnRisk(state, myId, opp.id, jsnSeen);
         for (const set of opp.propertySets) {
           if (set.isComplete) continue;
           for (const card of set.cards) {
@@ -269,7 +285,7 @@ export class HeuristicAI implements AIStrategy {
             const wins = completes && myComplete + 1 >= 3;
             let score = wins ? weights.W_WIN : (completes ? weights.W_COMPLETE * urgency : 0) + colorVal[C] * weights.W_COLOR;
             if (countProps(set) >= SET_SIZE[set.color] - 1) score += 120 * urgency; // denial
-            score -= weights.W_STEAL_COST;
+            score = score * (1 - pJsn) - weights.W_STEAL_COST;
             add(score, {
               type: 'play-card', cardId: slyDeal.id,
               opts: { targetPlayerId: opp.id, targetCardId: card.id },
@@ -294,6 +310,7 @@ export class HeuristicAI implements AIStrategy {
       if (myOfferable.length > 0) {
         for (const opp of opponents) {
           const oppComplete = completeSetCount(opp);
+          const pJsn = this.jsnRisk(state, myId, opp.id, jsnSeen);
           for (const set of opp.propertySets) {
             if (set.isComplete) continue;
             for (const card of set.cards) {
@@ -311,7 +328,7 @@ export class HeuristicAI implements AIStrategy {
                 if (effectiveCount(opp, off.color) + 1 >= SET_SIZE[off.color]) {
                   score -= (oppComplete + 1 >= 3) ? weights.W_WIN : 400;
                 }
-                score -= weights.W_STEAL_COST;
+                score = score * (1 - pJsn) - weights.W_STEAL_COST;
                 add(score, {
                   type: 'play-card', cardId: forcedDeal.id,
                   opts: { targetPlayerId: opp.id, targetCardId: card.id, offeredCardId: off.card.id },
@@ -328,11 +345,14 @@ export class HeuristicAI implements AIStrategy {
     if (dealBreaker) {
       for (const opp of opponents) {
         const oppComplete = completeSetCount(opp);
+        const pJsn = this.jsnRisk(state, myId, opp.id, jsnSeen);
         for (const set of opp.propertySets) {
           if (!set.isComplete) continue;
           const wins = myComplete + 1 >= 3;
-          let score = wins ? weights.W_WIN : weights.W_DEAL_BREAKER + colorVal[set.color] * 5;
-          if (oppComplete >= 2) score += weights.W_DENIAL;
+          let score = wins
+            ? weights.W_WIN * (1 - pJsn)
+            : (weights.W_DEAL_BREAKER + colorVal[set.color] * 5) * (1 - pJsn);
+          if (oppComplete >= 2) score += weights.W_DENIAL * (1 - pJsn);
           score -= 40; // card cost + JSN risk
           add(score, {
             type: 'play-card', cardId: dealBreaker.id,
@@ -345,13 +365,21 @@ export class HeuristicAI implements AIStrategy {
     // ── Debt Collector ──
     const debtCollector = hand.find(c => c.type === 'action' && c.actionType === 'debt_collector');
     if (debtCollector) {
-      const richest = [...opponents].sort((a, b) => payableValue(b) - payableValue(a))[0];
-      if (richest && payableValue(richest) > 0) {
-        const gain = Math.min(5, payableValue(richest));
-        const gift = Math.max(0, gain - bankTotal(richest));
-        add(gain * weights.W_MONEY + gift * weights.W_PROP_GIFT - 15, {
+      // Cible = gain espéré net de risque JSN (pas seulement le plus riche).
+      let bestScore = -Infinity;
+      let bestTarget: string | undefined;
+      for (const opp of opponents) {
+        if (payableValue(opp) <= 0) continue;
+        const pJsn = this.jsnRisk(state, myId, opp.id, jsnSeen);
+        const gain = Math.min(5, payableValue(opp)) * (1 - pJsn);
+        const gift = Math.max(0, Math.min(5, payableValue(opp)) - bankTotal(opp)) * (1 - pJsn);
+        const score = gain * weights.W_MONEY + gift * weights.W_PROP_GIFT - 15;
+        if (score > bestScore) { bestScore = score; bestTarget = opp.id; }
+      }
+      if (bestTarget && bestScore > 0) {
+        add(bestScore, {
           type: 'play-card', cardId: debtCollector.id,
-          opts: { targetPlayerId: richest.id },
+          opts: { targetPlayerId: bestTarget },
         });
       }
     }
@@ -361,8 +389,8 @@ export class HeuristicAI implements AIStrategy {
     if (birthday) {
       const payers = opponents.filter(o => payableValue(o) > 0);
       if (payers.length > 0) {
-        const gain = payers.reduce((s, p) => s + Math.min(2, payableValue(p)), 0);
-        const gift = payers.reduce((s, p) => s + Math.max(0, Math.min(2, payableValue(p)) - bankTotal(p)), 0);
+        const gain = payers.reduce((s, p) => s + Math.min(2, payableValue(p)) * (1 - this.jsnRisk(state, myId, p.id, jsnSeen)), 0);
+        const gift = payers.reduce((s, p) => s + Math.max(0, Math.min(2, payableValue(p)) - bankTotal(p)) * (1 - this.jsnRisk(state, myId, p.id, jsnSeen)), 0);
         add(gain * weights.W_MONEY + gift * weights.W_PROP_GIFT - 10, { type: 'play-card', cardId: birthday.id, opts: {} });
       }
     }
@@ -473,7 +501,7 @@ export class HeuristicAI implements AIStrategy {
     }
 
     const amount = pending.amount ?? 0;
-    return { accept: true, paymentCardIds: this.selectPayment(state, me, amount) };
+    return { accept: true, paymentCardIds: this.selectPayment(state, me, amount, pending.sourcePlayerId) };
   }
 
   private shouldJSN(state: GameState, hand: AnyCard[], me: Player, pending: PendingAction): boolean {
@@ -535,9 +563,10 @@ export class HeuristicAI implements AIStrategy {
 
   /**
    * Chooses payment cards: bank first, minimal overpayment, and never a card
-   * that completes (or wins) one of the opponent's sets.
+   * that completes (or wins) one of the RECEIVER's sets (payment only ever goes
+   * to the pending action's source).
    */
-  private selectPayment(state: GameState, me: Player, amount: number): string[] {
+  private selectPayment(state: GameState, me: Player, amount: number, sourceId: string): string[] {
     interface PayCard { id: string; value: number; harm: number }
     const cards: PayCard[] = [];
 
@@ -557,11 +586,12 @@ export class HeuristicAI implements AIStrategy {
         }
         const C = cardColor(c);
         if (C) {
-          for (const opp of state.players) {
-            if (opp.id === me.id) continue;
-            const oppCount = effectiveCount(opp, C);
+          // Le paiement ne va qu'au source de l'action : seul son jeu compte.
+          const receiver = state.players.find(p => p.id === sourceId);
+          if (receiver && receiver.id !== me.id) {
+            const oppCount = effectiveCount(receiver, C);
             if (oppCount + 1 >= SET_SIZE[C]) {
-              harm += (completeSetCount(opp) + 1 >= 3) ? 1000 : 200; // completes / wins their set
+              harm += (completeSetCount(receiver) + 1 >= 3) ? 1000 : 200; // completes / wins their set
             } else if (oppCount > 0) {
               harm += 30;
             }
@@ -689,13 +719,18 @@ export class HeuristicAI implements AIStrategy {
     return this.findCard(me, cardId);
   }
 
-  /** Remaining (unseen) cards per color: real properties + usable wildcards. */
-  private seenCounts(state: GameState, hand: AnyCard[]): { real: Record<PropertyColor, number>; wc: Record<PropertyColor, number> } {
+  /** Remaining (unseen) cards per color: real properties + usable wildcards.
+   *  W_FAIR_INFO=1 : les banques adverses (confidentielles, règle 6.1) sont
+   *  exclues du comptage — seul le contenu public (table, orphelins, défausse,
+   *  ma main, ma banque) est compté. */
+  private seenCounts(state: GameState, hand: AnyCard[], myId: string): { real: Record<PropertyColor, number>; wc: Record<PropertyColor, number>; jsnSeen: number } {
     const real = { ...DECK_PROFILE.realProps };
     const wc = { ...DECK_PROFILE.wcPerColor };
+    let jsnSeen = 0;
     const seen: AnyCard[] = [...this.discardPile, ...hand];
     for (const p of state.players) {
-      seen.push(...p.bank, ...p.orphans);
+      if (!weights.W_FAIR_INFO || p.id === myId) seen.push(...p.bank);
+      seen.push(...p.orphans);
       for (const s of p.propertySets) seen.push(...s.cards);
     }
     for (const c of seen) {
@@ -704,18 +739,43 @@ export class HeuristicAI implements AIStrategy {
         const w = c as WildcardCard;
         const colors = w.colors === 'all' ? PROPERTY_COLORS : w.colors;
         for (const col of colors) wc[col]--;
+      } else if (c.type === 'action' && (c as ActionCard).actionType === 'just_say_no') {
+        jsnSeen++;
       }
     }
-    return { real, wc };
+    return { real, wc, jsnSeen };
+  }
+
+  /**
+   * Estimated probability that `targetId` holds at least one Just Say No.
+   * Only 3 JSN exist in the deck; unseen JSN are distributed among the unseen
+   * cards (draw pile + opponents' hands — my own hand is already counted as
+   * seen). Hypergeometric approximated by independent draws.
+   */
+  private jsnRisk(state: GameState, myId: string, targetId: string, jsnSeen: number): number {
+    if (weights.W_JSN_RISK <= 0) return 0;
+    const unseenJsn = Math.max(0, DECK_PROFILE.jsn - jsnSeen);
+    if (unseenJsn === 0) return 0;
+    const target = state.players.find(p => p.id === targetId);
+    const handCount = target?.handCount ?? 0;
+    if (handCount === 0) return 0;
+    let unseenCards = state.drawPileCount;
+    for (const p of state.players) {
+      if (p.id === myId) continue;
+      unseenCards += p.handCount;
+    }
+    if (unseenCards <= unseenJsn) return Math.min(1, weights.W_JSN_RISK);
+    const pNone = Math.pow((unseenCards - unseenJsn) / unseenCards, handCount);
+    return Math.min(1, Math.max(0, (1 - pNone) * weights.W_JSN_RISK));
   }
 
   private analyze(state: GameState, hand: AnyCard[], myId: string): Analysis {
     const me = state.players.find(p => p.id === myId);
-    const seen = this.seenCounts(state, hand);
+    const seen = this.seenCounts(state, hand, myId);
     const colorVal = emptyColorRecord();
     const avail = emptyColorRecord();
     const handCnt = emptyColorRecord();
-    if (!me) return { colorVal, avail, handCnt };
+    if (!me) return { colorVal, avail, handCnt, jsnSeen: seen.jsnSeen };
 
     // Cards in my own hand also make a color completable (they are subtracted
     // from the deck profile in seenCounts, so count them separately).
@@ -748,6 +808,6 @@ export class HeuristicAI implements AIStrategy {
       if (complete) v += 0.5;                         // doubling up is possible
       colorVal[C] = v;
     }
-    return { colorVal, avail, handCnt };
+    return { colorVal, avail, handCnt, jsnSeen: seen.jsnSeen };
   }
 }

@@ -26,3 +26,6 @@ packages/**/src/**/*.js
 packages/**/src/**/*.d.ts
 packages/**/src/**/*.js.map
 packages/**/src/**/*.d.ts.map
+
+# Baseline temporaire pour les harnais A/B (régénérable depuis git)
+packages/server/src/game/ai/__baseline_HeuristicAI.ts

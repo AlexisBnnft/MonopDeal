@@ -1,7 +1,7 @@
 """Hand-rolled PPO with PyTorch autograd (NO SB3) — spec section 6.
 
-Rollout collection from one or more WorkerEnv instances (sequential loop),
-GAE (gamma 0.99, lambda 0.95), advantage normalization, 4 minibatch epochs,
+Rollout collection from one or more WorkerEnv instances (parallel threads),
+GAE (gamma 1.0 episodic, lambda 0.95), advantage normalization, 4 minibatch epochs,
 clipped surrogate (eps 0.2), value coeff 0.5, entropy coeff schedule
 0.05 -> 0.035 over training, grad norm clip 0.5, Adam lr 3e-4 (configurable).
 Masked categorical sampling via env.action_masks(). Policy is TorchPolicy
@@ -31,7 +31,13 @@ ResetOptionsFn = Callable[[int], dict | None]
 
 @dataclass
 class PPOConfig:
-    gamma: float = 0.99
+    # gamma=1.0 (undiscounted episodic return). With gamma=0.99, terminal
+    # losses in long episodes are discounted away (0.99^3000 ~ 1e-13), so
+    # stalling to the iteration cap costs ~0 in discounted return while losing
+    # immediately costs -3: the policy rationally learns to stall forever.
+    # This explained every stall-divergence of the campaign (v1 farm, scale
+    # runs, scale-4 at trunc=0.78). Episodic task -> gamma must be 1.0.
+    gamma: float = 1.0
     gae_lambda: float = 0.95
     clip_eps: float = 0.2
     value_coeff: float = 0.5

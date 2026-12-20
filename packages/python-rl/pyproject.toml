@@ -1,14 +1,12 @@
 [project]
 name = "monopdeal-rl"
-version = "0.1.0"
-description = "Gymnasium RL environment for Monopoly Deal via Socket.IO"
-requires-python = ">=3.10"
+version = "0.2.0"
+description = "PyTorch PPO training stack for Monopoly Deal over the stdio worker bridge (docs/rl-architecture.md)"
+requires-python = ">=3.12"
 dependencies = [
+    "torch>=2.2",
     "gymnasium>=1.0",
     "numpy>=1.24",
-    "python-socketio[client]>=5.11",
-    "stable-baselines3>=2.3",
-    "sb3-contrib>=2.3",
 ]
 
 [project.optional-dependencies]

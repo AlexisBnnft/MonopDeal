@@ -1,0 +1,209 @@
+/**
+ * RewardTracker — reward shaping for the headless worker (spec section 5),
+ * ported from the old `PPOTrainer.playOneGame` (packages/ai/src/rl/PPOTrainer.ts,
+ * reference only — do not modify).
+ *
+ * Shaping (spec section 5 values):
+ *   win +1 / lose -1 (terminal)
+ *   complete set +0.15           (agent's complete-set count increases)
+ *   property played +0.02        (property/wildcard card moves hand -> table)
+ *   rent collected +0.05         (rent card played; awarded at play time,
+ *                                 same timing as playOneGame's rentReward)
+ *   action played +0.03          (action card played, not banked, not JSN/DTR)
+ *   unused action -0.01 each     (end-turn with actionsRemaining > 1)
+ *   JSN block +0.10              (agent rejects a pending action targeting it)
+ *   DTR combo +0.08              (rent played together with double_the_rent)
+ *   terminal opponent-relative +0.1 * max(0, myFinalSets - bestOppFinalSets)
+ *
+ * Rewards accumulate between agent decisions; the episode runner calls
+ * `consume()` when emitting each observation packet.
+ *
+ * Deviations from playOneGame (deliberate, spec section 5 wording):
+ * - spec values are used (win +1 / lose -1 / set +0.15 / ...), not the old
+ *   DEFAULT_PPO_CONFIG numbers (win 5.0 / lose -2.0 / set 0.3 / ...).
+ * - the old per-action opponent-relative set-advantage drip (+0.05/-0.03) is
+ *   replaced by the spec's terminal-only opponent-relative bonus.
+ * - complete-set deltas are synced after every engine mutation, so a set
+ *   completed for the agent by an opponent (e.g. forced-deal swap) also
+ *   counts; negative deltas never reward (same as playOneGame).
+ * - the terminal opponent-relative bonus is applied whenever the episode ends
+ *   with a winner (playOneGame applied it only on wins; on a loss
+ *   myFinalSets < bestOppFinalSets in practice, so max(0, ...) == 0 anyway).
+ */
+
+import type { AnyCard, GameState } from '@monopoly-deal/shared';
+import {
+  IDX_END_TURN, IDX_RESPOND_REJECT,
+  type DecisionPoint,
+} from '../../../server/src/game/ai/decisions/types.js';
+
+export const REWARD = {
+  win: 1,
+  lose: -1,
+  completeSet: 0.15,
+  propertyPlayed: 0.02,
+  rentCollected: 0.05,
+  actionPlayed: 0.03,
+  unusedAction: -0.01,
+  jsnBlock: 0.10,
+  dtrCombo: 0.08,
+  terminalSetMargin: 0.1,
+} as const;
+
+/** Pre-choose snapshot of the agent seat (copies — getState/getHand return
+ *  live references into the engine). */
+export interface AgentSnapshot {
+  handIds: string[];
+  handCards: Map<string, AnyCard>;
+  completeSets: number;
+  actionsRemaining: number;
+  /** True when a JSN chain is awaiting the agent's counter (respond context
+   *  index 80 then means "decline the counter", not "block the action"). */
+  jsnChainAwaitingMe: boolean;
+}
+
+function countCompleteSets(state: GameState, playerId: string): number {
+  const p = state.players.find(pl => pl.id === playerId);
+  if (!p) return 0;
+  let n = 0;
+  for (const s of p.propertySets) if (s.isComplete) n++;
+  return n;
+}
+
+export class RewardTracker {
+  private acc = 0;
+  private prevCompleteSets = 0;
+
+  constructor(private readonly agentId: string) {}
+
+  reset(state: GameState): void {
+    this.acc = 0;
+    this.prevCompleteSets = countCompleteSets(state, this.agentId);
+  }
+
+  add(r: number): void {
+    this.acc += r;
+  }
+
+  /** Returns the accumulated reward since the last consume and zeroes it. */
+  consume(): number {
+    const r = this.acc;
+    this.acc = 0;
+    return r;
+  }
+
+  get accumulated(): number {
+    return this.acc;
+  }
+
+  snapshot(state: GameState, hand: AnyCard[]): AgentSnapshot {
+    const pa = state.pendingAction;
+    return {
+      handIds: hand.map(c => c.id),
+      handCards: new Map(hand.map(c => [c.id, c])),
+      completeSets: countCompleteSets(state, this.agentId),
+      actionsRemaining: state.actionsRemaining,
+      jsnChainAwaitingMe: !!pa?.jsnChain && pa.jsnChain.awaitingCounterFrom === this.agentId,
+    };
+  }
+
+  /**
+   * Complete-set shaping after any engine mutation (agent- or opponent-caused).
+   * Only positive deltas reward; prevCompleteSets always tracks the latest
+   * count so re-completions after a steal are rewarded again (same as
+   * playOneGame's prevCompleteSets handling).
+   */
+  syncSets(state: GameState): void {
+    const cur = countCompleteSets(state, this.agentId);
+    const delta = cur - this.prevCompleteSets;
+    if (delta > 0) this.acc += REWARD.completeSet * delta;
+    this.prevCompleteSets = cur;
+  }
+
+  /**
+   * Shaping for one agent `DecisionDriver.choose` call. Must be called after
+   * the choose, with the pre-choose snapshot, the decision point the action
+   * was applied at, and the post-choose state/hand/discard pile.
+   */
+  rewardAgentChoose(
+    before: AgentSnapshot,
+    dp: DecisionPoint,
+    action: number,
+    state: GameState,
+    hand: AnyCard[],
+    discardIds: Set<string>,
+  ): void {
+    // Card-movement rewards only apply to play contexts (turn-action / param).
+    // Discard-context moves are discards, not plays; respond/payment/rearrange
+    // contexts never move hand cards to the table or discard pile as plays.
+    if (dp.kind === 'turn-action' || dp.kind === 'param') {
+      const me = state.players.find(p => p.id === this.agentId);
+      const afterHandIds = new Set(hand.map(c => c.id));
+      const afterTableIds = new Set<string>();
+      const afterBankIds = new Set<string>();
+      if (me) {
+        for (const s of me.propertySets) for (const c of s.cards) afterTableIds.add(c.id);
+        for (const c of me.bank) afterBankIds.add(c.id);
+      }
+
+      let rentPlayed = false;
+      let dtrPlayed = false;
+      for (const id of before.handIds) {
+        if (afterHandIds.has(id)) continue;
+        const card = before.handCards.get(id);
+        if (!card) continue;
+        if (afterBankIds.has(id)) continue;              // banked as money — not a play
+        if (afterTableIds.has(id)) {                       // played to the table
+          if (card.type === 'property' || card.type === 'property_wildcard') {
+            this.acc += REWARD.propertyPlayed;
+          }
+          continue;
+        }
+        if (discardIds.has(id)) {                         // played from hand
+          if (card.type === 'rent') {
+            this.acc += REWARD.rentCollected;
+            rentPlayed = true;
+          } else if (card.type === 'action') {
+            if (card.actionType === 'double_the_rent') dtrPlayed = true;
+            else if (card.actionType !== 'just_say_no') this.acc += REWARD.actionPlayed;
+          }
+        }
+      }
+      if (rentPlayed && dtrPlayed) this.acc += REWARD.dtrCombo;
+    }
+
+    // JSN block: rejecting a pending action that targets the agent.
+    // (Declining a JSN-chain counter — jsnChainAwaitingMe — is not a block.)
+    if (dp.kind === 'respond' && action === IDX_RESPOND_REJECT && !before.jsnChainAwaitingMe) {
+      this.acc += REWARD.jsnBlock;
+    }
+
+    // Unused actions: ending the turn early with actions to spare.
+    if (dp.kind === 'turn-action' && action === IDX_END_TURN && before.actionsRemaining > 1) {
+      this.acc += REWARD.unusedAction * (before.actionsRemaining - 1);
+    }
+  }
+
+  /**
+   * Terminal bonus at episode end: win +1 / lose -1, plus the opponent-relative
+   * set margin +0.1 * max(0, myFinalSets - bestOppFinalSets) when there is a
+   * winner. Returns the amount added.
+   */
+  terminal(state: GameState): number {
+    const won = state.winnerId === this.agentId;
+    let t = won ? REWARD.win : (state.winnerId ? REWARD.lose : 0);
+    if (state.winnerId) {
+      const mySets = countCompleteSets(state, this.agentId);
+      let bestOpp = 0;
+      for (const p of state.players) {
+        if (p.id === this.agentId) continue;
+        let n = 0;
+        for (const s of p.propertySets) if (s.isComplete) n++;
+        if (n > bestOpp) bestOpp = n;
+      }
+      t += REWARD.terminalSetMargin * Math.max(0, mySets - bestOpp);
+    }
+    this.acc += t;
+    return t;
+  }
+}

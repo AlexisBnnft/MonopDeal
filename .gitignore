@@ -26,3 +26,7 @@ packages/**/src/**/*.js
 packages/**/src/**/*.d.ts
 packages/**/src/**/*.js.map
 packages/**/src/**/*.d.ts.map
+
+# Regenerable RL artifacts (demos datasets, pretrained inits)
+packages/ai/data/demos*/
+packages/ai/data/pretrained-init.json

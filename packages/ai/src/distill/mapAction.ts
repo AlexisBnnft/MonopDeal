@@ -191,6 +191,49 @@ export class ActionMapper {
     return { ok: false, steps, adjusted: this.macroAdjusted, error: 'macro step cap exceeded' };
   }
 
+  /**
+   * DAgger labeling: match a teacher intent at the driver's CURRENT decision
+   * point WITHOUT applying anything to the engine. Returns the primitive
+   * action index the teacher would take first at this point, or -1 when no
+   * candidate matches. Shadow state is snapshotted and restored so the mapper
+   * stays usable for subsequent apply() calls. Used by record-dagger.ts to
+   * label the states the student policy actually visits.
+   */
+  label(intent: TeacherIntent): number {
+    const snap = {
+      shadowOpts: { ...this.shadowOpts },
+      shadowChain: [...this.shadowChain],
+      shadowDtrIds: [...this.shadowDtrIds],
+      macroCardId: this.macroCardId,
+      committed: this.committed,
+      payQueue: [...this.payQueue],
+      paySelected: new Set(this.paySelected),
+      payInitialized: this.payInitialized,
+      discardQueue: [...this.discardQueue],
+      discardInitialized: this.discardInitialized,
+      macroAdjusted: this.macroAdjusted,
+      lastFailure: this.lastFailure,
+    };
+    try {
+      const dp = this.driver.current();
+      if (!dp) return -1;
+      return this.match(dp, intent);
+    } finally {
+      this.shadowOpts = snap.shadowOpts;
+      this.shadowChain = snap.shadowChain;
+      this.shadowDtrIds = snap.shadowDtrIds;
+      this.macroCardId = snap.macroCardId;
+      this.committed = snap.committed;
+      this.payQueue = snap.payQueue;
+      this.paySelected = snap.paySelected;
+      this.payInitialized = snap.payInitialized;
+      this.discardQueue = snap.discardQueue;
+      this.discardInitialized = snap.discardInitialized;
+      this.macroAdjusted = snap.macroAdjusted;
+      this.lastFailure = snap.lastFailure;
+    }
+  }
+
   // ─── Candidate matching (mutates shadow state to post-choose values) ────
 
   private match(dp: DecisionPoint, intent: TeacherIntent): number {

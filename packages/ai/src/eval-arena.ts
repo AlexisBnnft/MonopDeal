@@ -27,7 +27,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { InferNetwork } from './infer/InferNetwork.js';
+import { loadPolicyNet, type PolicyNet } from './infer/loadPolicy.js';
 import { RandomAI } from '../../server/src/game/ai/RandomAI.js';
 import { EasyAI } from '../../server/src/game/ai/EasyAI.js';
 import { MediumAI } from '../../server/src/game/ai/MediumAI.js';
@@ -58,7 +58,7 @@ function fail(message: string): never {
 }
 
 interface LoadedModel {
-  net: InferNetwork;
+  net: PolicyNet;
   meta: Record<string, unknown>;
 }
 
@@ -70,19 +70,19 @@ function loadModel(path: string): LoadedModel {
     fail(`cannot read weights file '${path}': ${e instanceof Error ? e.message : String(e)}`);
   }
   const format = (doc as Record<string, unknown> | null)?.format;
-  if (format !== 'monopdeal-ppo-v2') {
+  if (format !== 'monopdeal-ppo-v2' && format !== 'monopdeal-ppo-v3') {
     fail(
       `weights file '${path}' has format ${JSON.stringify(format ?? null)}, expected 'monopdeal-ppo-v2' ` +
-      `(docs/rl-architecture.md section 4).\n` +
+      `or 'monopdeal-ppo-v3' (docs/rl-architecture.md section 4, docs/architecture-v3.md).\n` +
       `  Note: the currently committed packages/ai/data/best-model.json is the OLD pre-v2 format\n` +
-      `  (256 features / 95 actions, no "format" field) and is incompatible with InferNetwork.\n` +
-      `  Export a v2 checkpoint from the Python training stack first, then pass its path as argv[3].`,
+      `  (256 features / 95 actions, no "format" field) and is incompatible with the policy nets.\n` +
+      `  Export a checkpoint from the Python training stack first, then pass its path as argv[2].`,
     );
   }
   try {
-    return { net: InferNetwork.fromJSON(doc), meta: doc as Record<string, unknown> };
+    return { net: loadPolicyNet(doc), meta: doc as Record<string, unknown> };
   } catch (e) {
-    fail(`weights file '${path}' failed to load into InferNetwork: ${e instanceof Error ? e.message : String(e)}`);
+    fail(`weights file '${path}' failed to load: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -104,7 +104,7 @@ interface MatchupStats {
   errors: number;
 }
 
-function runMatchup(net: InferNetwork, opponent: typeof OPPONENTS[number], playerCount: number, games: number, seedBase: number | undefined): MatchupStats {
+function runMatchup(net: PolicyNet, opponent: typeof OPPONENTS[number], playerCount: number, games: number, seedBase: number | undefined): MatchupStats {
   const stats: MatchupStats = { games: 0, wins: 0, turnsSum: 0, truncated: 0, errors: 0 };
   for (let g = 0; g < games; g++) {
     const policySeat = g % playerCount; // alternate seat to cancel order bias
@@ -183,10 +183,10 @@ function main(): void {
 
   const { net, meta } = loadModel(weightsPath);
 
-  console.log('MonopDeal eval arena (docs/rl-architecture.md section 9)');
+  console.log('MonopDeal eval arena (docs/rl-architecture.md section 9, docs/architecture-v3.md)');
   console.log(`  weights:    ${weightsPath}`);
   console.log(`  checkpoint: ${String(meta.checkpointId ?? '(unknown)')}  trained: ${String(meta.trainedAt ?? '(unknown)')}`);
-  console.log(`  policy:     greedy argmax via DecisionDriver + InferNetwork (ln-resmlp-v1)`);
+  console.log(`  policy:     greedy argmax via DecisionDriver + policy net v${net.version} (${String(meta.arch ?? 'ln-resmlp-v1')})`);
   console.log(`  games:      ${games} per opponent per setting; policy seat alternates position`);
   console.log(`  opponents:  ${opponents.map((o) => o.name).join(', ')}`);
   console.log(`  settings:   ${settings.join(', ')} player(s)`);

@@ -45,10 +45,11 @@ from monopdeal_rl import (  # noqa: E402
     PPO,
     PPOConfig,
     TorchPolicy,
+    TorchPolicyV3,
     WorkerEnv,
     evaluate_policy,
     export_weights,
-    load_v2_weights,
+    load_weights,
 )
 
 DEFAULT_BEST_MODEL = REPO_ROOT / "packages" / "ai" / "data" / "best-model.json"
@@ -91,6 +92,10 @@ LEAGUE_MAX_SIZE = 5
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--timesteps", type=int, required=True, help="total env steps to train")
+    p.add_argument("--arch", choices=["v2", "v3"], default="v2",
+                   help="policy architecture: v2 (flat 288-d, ln-resmlp-v1) or v3 "
+                        "(candidate-centric, cand-centric-v1 — docs/architecture-v3.md; "
+                        "requires a worker bundle built with the v3 encoder)")
     p.add_argument("--workers", type=int, default=4, help="parallel WorkerEnv subprocesses")
     p.add_argument("--stage", choices=STAGE_ORDER, default="random", help="curriculum starting stage")
     p.add_argument("--no-promote", action="store_true", help="disable automatic curriculum promotion")
@@ -102,8 +107,9 @@ def parse_args() -> argparse.Namespace:
         "--init",
         type=str,
         default=None,
-        help="weights-only init from a monopdeal-ppo-v2 export JSON (e.g. a BC pretrained "
-        "init); starts from those weights with a fresh optimizer. Mutually exclusive with --resume.",
+        help="weights-only init from a monopdeal-ppo-v2/v3 export JSON (e.g. a BC pretrained "
+        "init); starts from those weights with a fresh optimizer. Mutually exclusive with --resume. "
+        "The JSON format must match --arch.",
     )
     p.add_argument("--eval-every", type=int, default=4096, help="timesteps between evals")
     p.add_argument("--eval-episodes", type=int, default=20, help="greedy eval episodes per eval")
@@ -213,10 +219,10 @@ def main() -> int:
 
     worker_path = args.worker_path or os.environ.get("MONOPDEAL_WORKER")
     envs = [
-        WorkerEnv(worker_path=worker_path, player_count=args.player_count)
+        WorkerEnv(worker_path=worker_path, player_count=args.player_count, arch=args.arch)
         for _ in range(max(1, args.workers))
     ]
-    eval_env = WorkerEnv(worker_path=worker_path, player_count=args.player_count)
+    eval_env = WorkerEnv(worker_path=worker_path, player_count=args.player_count, arch=args.arch)
 
     config = PPOConfig(
         lr=args.lr,
@@ -226,9 +232,9 @@ def main() -> int:
         entropy_coeff_start=args.entropy_start,
         entropy_coeff_end=args.entropy_end,
     )
-    policy = TorchPolicy()
+    policy = TorchPolicyV3() if args.arch == "v3" else TorchPolicy()
     if args.init:
-        meta = load_v2_weights(policy, args.init)
+        meta = load_weights(policy, args.init)
         print(
             f"[init] loaded weights-only init from {args.init} "
             f"(checkpointId={meta.get('checkpointId')!r}, trainedAt={meta.get('trainedAt')!r}); "
@@ -261,6 +267,7 @@ def main() -> int:
 
     print("=" * 72)
     print("MonopDeal PPO training (PyTorch, stdio worker bridge)")
+    print(f"  arch           : {args.arch}")
     print(f"  timesteps      : {args.timesteps} (resuming at {ppo.num_steps})")
     if args.init:
         print(f"  weights init   : {args.init} (weights-only, fresh optimizer)")

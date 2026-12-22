@@ -17,13 +17,14 @@
  * (counted as chainSteps): the teacher thinks in macros, and those mechanical
  * steps are already covered by the regular teacher demos (record.ts).
  *
- * Output: same binary format as record.ts (obs.f32 / actions.i32 / masks.u8
- * + meta.json, format "monopdeal-demos-v1"), directly consumable by
- * pretrain.py and concat-enable with teacher demos. encodeState is called
- * with the discard pile (5 args) — same features as training/inference.
+ * Output: same binary format as record.ts (v1: obs.f32 / actions.i32 /
+ * masks.u8; v3 --format v3: ragged ctx/cards/cands + offsets, format
+ * "monopdeal-demos-v3"), directly consumable by pretrain.py and concat-enable
+ * with teacher demos. The student is loaded via loadPolicyNet — its weights
+ * version must match --format (v3 format requires monopdeal-ppo-v3 weights).
  *
  * Usage:
- *   npx tsx packages/ai/src/distill/record-dagger.ts --games N --out DIR --student PATH [--teacher heuristic]
+ *   npx tsx packages/ai/src/distill/record-dagger.ts --games N --out DIR --student PATH [--teacher heuristic] [--format v1|v3]
  */
 
 import { openSync, mkdirSync, writeFileSync, writeSync, closeSync, readFileSync } from 'node:fs';
@@ -44,7 +45,9 @@ import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { HoarderAI } from '../../../server/src/game/ai/HoarderAI.js';
 import { EasyAI } from '../../../server/src/game/ai/EasyAI.js';
 import { encodeState } from '../features/FeatureEncoder.js';
-import { InferNetwork } from '../infer/InferNetwork.js';
+import { encodeV3, CTX_RAW, CARD_RAW, CAND_RAW, type V3Obs } from '../features/CandidateEncoder.js';
+import { loadPolicyNet, encodeForPolicy, argmaxPolicy, type PolicyNet } from '../infer/loadPolicy.js';
+import type { DemoFormat, StepRecord } from './demoFormat.js';
 import {
   ActionMapper, intentFromAction, intentFromResponse, intentFromDiscard,
   decisionInfoOf, type TeacherIntent,
@@ -110,10 +113,11 @@ function playOneDaggerGame(opts: {
   gameIdx: number;
   playerCount: number;
   studentSeat: number;
-  net: InferNetwork;
-  onRecord: (obs: Float32Array, mask: boolean[], action: number) => void;
+  net: PolicyNet;
+  format: DemoFormat;
+  onRecord: (rec: StepRecord) => void;
 }): DaggerGameStats {
-  const { gameIdx, playerCount, studentSeat, net, onRecord } = opts;
+  const { gameIdx, playerCount, studentSeat, net, format, onRecord } = opts;
   const players = Array.from({ length: playerCount }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
   const engine = new GameEngine(players);
   const studentId = players[studentSeat].id;
@@ -134,9 +138,8 @@ function playOneDaggerGame(opts: {
   const studentAct = (dp: DecisionPoint): void => {
     const state = engine.getState();
     const hand = engine.getHand(studentId);
-    const obs = encodeState(state, hand, studentId, decisionInfoOf(dp), engine.getFullDiscardPile());
-    const { probs } = net.forward(obs, dp.mask);
-    const idx = net.argmaxAction(probs, dp.mask);
+    const input = encodeForPolicy(net, state, hand, studentId, dp, engine.getFullDiscardPile());
+    const idx = argmaxPolicy(net, input);
     let res = driver.choose(idx);
     if (res.error) {
       const first = dp.mask.indexOf(true);
@@ -178,8 +181,15 @@ function playOneDaggerGame(opts: {
     if (!intent) { stats.chainSteps++; return; } // param/payment/rearrange mid-chain: not labeled
     const label = mapper.label(intent);
     if (label < 0) { stats.skipped++; return; }
-    const obs = encodeState(state, hand, studentId, decisionInfoOf(dp), engine.getFullDiscardPile());
-    onRecord(obs, dp.mask, label);
+    const rec: StepRecord = format === 'v3'
+      ? { format: 'v3', enc: encodeV3(state, hand, studentId, dp, engine.getFullDiscardPile()), action: label }
+      : {
+          format: 'v1',
+          obs: encodeState(state, hand, studentId, decisionInfoOf(dp), engine.getFullDiscardPile()),
+          mask: dp.mask,
+          action: label,
+        };
+    onRecord(rec);
     stats.labeled++;
   };
 
@@ -292,10 +302,11 @@ interface CliArgs {
   out: string;
   student: string;
   teacher: string;
+  format: DemoFormat;
 }
 
 function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { games: 200, out: resolve(__dirname, '../../data/demos-dagger'), student: '', teacher: 'heuristic' };
+  const args: CliArgs = { games: 200, out: resolve(__dirname, '../../data/demos-dagger'), student: '', teacher: 'heuristic', format: 'v1' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = a.indexOf('=');
@@ -306,15 +317,19 @@ function parseArgs(argv: string[]): CliArgs {
       case '--out': args.out = resolve(val); break;
       case '--student': args.student = resolve(val); break;
       case '--teacher': args.teacher = val; break;
+      case '--format':
+        if (val === 'v1' || val === 'v3') args.format = val;
+        else throw new Error(`Unknown --format '${val}' (expected v1|v3)`);
+        break;
       case '--help':
-        console.log('usage: record-dagger.ts --games N --out DIR --student PATH [--teacher heuristic]');
+        console.log('usage: record-dagger.ts --games N --out DIR --student PATH [--teacher heuristic] [--format v1|v3]');
         process.exit(0);
         break;
       default:
         throw new Error(`Unknown argument '${a}'`);
     }
   }
-  if (!args.student) throw new Error('--student PATH is required (monopdeal-ppo-v2 weights JSON)');
+  if (!args.student) throw new Error('--student PATH is required (monopdeal-ppo-v2 or monopdeal-ppo-v3 weights JSON)');
   return args;
 }
 
@@ -323,13 +338,27 @@ function main(): void {
   mkdirSync(args.out, { recursive: true });
 
   const doc = JSON.parse(readFileSync(args.student, 'utf8'));
-  const net = InferNetwork.fromJSON(doc);
-  console.log(`[dagger] student: ${args.student} (checkpointId=${doc.checkpointId ?? '?'})`);
+  const net = loadPolicyNet(doc);
+  const wantVersion = args.format === 'v3' ? 3 : 2;
+  if (net.version !== wantVersion) {
+    throw new Error(`[dagger] --format ${args.format} requires a v${wantVersion} student, got v${net.version} (${doc.format ?? 'unknown format'})`);
+  }
+  console.log(`[dagger] student: ${args.student} (v${net.version}, checkpointId=${doc.checkpointId ?? '?'})`);
   console.log(`[dagger] teacher: ${args.teacher} (improved HeuristicAI)`);
 
-  const obsFd = openSync(join(args.out, 'obs.f32'), 'w');
+  const isV3 = args.format === 'v3';
+  const obsFd = isV3 ? -1 : openSync(join(args.out, 'obs.f32'), 'w');
+  const maskFd = isV3 ? -1 : openSync(join(args.out, 'masks.u8'), 'w');
+  const ctxFd = isV3 ? openSync(join(args.out, 'ctx.f32'), 'w') : -1;
+  const cardsFd = isV3 ? openSync(join(args.out, 'cards.f32'), 'w') : -1;
+  const candsFd = isV3 ? openSync(join(args.out, 'cands.f32'), 'w') : -1;
+  const candIdxFd = isV3 ? openSync(join(args.out, 'cand-idx.i32'), 'w') : -1;
   const actFd = openSync(join(args.out, 'actions.i32'), 'w');
-  const maskFd = openSync(join(args.out, 'masks.u8'), 'w');
+  const cardOffsets: number[] = isV3 ? [0] : [];
+  const candOffsets: number[] = isV3 ? [0] : [];
+  // Absolute cumulative counts across all flushes (offsets are dataset-global).
+  let cardsWritten = 0;
+  let candsWritten = 0;
 
   let totalLabeled = 0;
   let totalSkipped = 0;
@@ -341,26 +370,61 @@ function main(): void {
   const t0 = Date.now();
 
   // Per-game buffers, flushed to disk at each game end (bounded memory).
-  let obsBuf: Float32Array[] = [];
-  let actBuf: number[] = [];
-  let maskBuf: boolean[] = [];
+  let recBuf: StepRecord[] = [];
   const flush = () => {
-    for (const obs of obsBuf) writeSync(obsFd, Buffer.from(obs.buffer, obs.byteOffset, obs.byteLength));
-    if (actBuf.length) writeSync(actFd, Buffer.from(new Int32Array(actBuf).buffer));
-    if (maskBuf.length) writeSync(maskFd, Buffer.from(maskBuf.map(b => (b ? 1 : 0))));
-    obsBuf = []; actBuf = []; maskBuf = [];
+    const n = recBuf.length;
+    if (n === 0) { recBuf = []; return; }
+    const acts = new Int32Array(n);
+    if (isV3) {
+      let cardTotal = 0;
+      let candTotal = 0;
+      for (const r of recBuf) {
+        if (r.format !== 'v3') throw new Error('dagger: format mismatch in buffer');
+        cardTotal += r.enc.nCards;
+        candTotal += r.enc.nCands;
+      }
+      const ctxArr = new Float32Array(n * CTX_RAW);
+      const cardsArr = new Float32Array(cardTotal * CARD_RAW);
+      const candsArr = new Float32Array(candTotal * CAND_RAW);
+      const candIdxArr = new Int32Array(candTotal);
+      let co = 0;
+      let ko = 0;
+      for (let i = 0; i < n; i++) {
+        const r = recBuf[i] as { format: 'v3'; enc: V3Obs; action: number };
+        ctxArr.set(r.enc.ctx, i * CTX_RAW);
+        cardsArr.set(r.enc.cards, co);
+        candsArr.set(r.enc.cands, ko * CAND_RAW);
+        candIdxArr.set(r.enc.candIdx, ko);
+        acts[i] = r.action;
+        co += r.enc.cards.length;
+        ko += r.enc.nCands;
+        cardsWritten += r.enc.nCards;
+        candsWritten += r.enc.nCands;
+        cardOffsets.push(cardsWritten);
+        candOffsets.push(candsWritten);
+      }
+      writeSync(ctxFd, Buffer.from(ctxArr.buffer, ctxArr.byteOffset, ctxArr.byteLength));
+      writeSync(cardsFd, Buffer.from(cardsArr.buffer, cardsArr.byteOffset, cardsArr.byteLength));
+      writeSync(candsFd, Buffer.from(candsArr.buffer, candsArr.byteOffset, candsArr.byteLength));
+      writeSync(candIdxFd, Buffer.from(candIdxArr.buffer, candIdxArr.byteOffset, candIdxArr.byteLength));
+    } else {
+      for (let i = 0; i < n; i++) {
+        const r = recBuf[i] as { format: 'v1'; obs: Float32Array; mask: boolean[]; action: number };
+        writeSync(obsFd, Buffer.from(r.obs.buffer, r.obs.byteOffset, r.obs.byteLength));
+        acts[i] = r.action;
+        writeSync(maskFd, Buffer.from(r.mask.map(b => (b ? 1 : 0))));
+      }
+    }
+    writeSync(actFd, Buffer.from(acts.buffer, acts.byteOffset, acts.byteLength));
+    recBuf = [];
   };
-  const onRecord = (obs: Float32Array, mask: boolean[], action: number) => {
-    obsBuf.push(obs);
-    actBuf.push(action);
-    for (let i = 0; i < mask.length; i++) maskBuf.push(mask[i]);
-  };
+  const onRecord = (rec: StepRecord) => { recBuf.push(rec); };
 
   for (let g = 0; g < args.games; g++) {
     const playerCount = g % 2 === 0 ? 2 : 4;
     const studentSeat = g % playerCount;
     playerCounts[String(playerCount)]++;
-    const stats = playOneDaggerGame({ gameIdx: g, playerCount, studentSeat, net, onRecord });
+    const stats = playOneDaggerGame({ gameIdx: g, playerCount, studentSeat, net, format: args.format, onRecord });
     flush();
     totalLabeled += stats.labeled;
     totalSkipped += stats.skipped;
@@ -374,21 +438,45 @@ function main(): void {
     }
   }
 
-  closeSync(obsFd); closeSync(actFd); closeSync(maskFd);
+  if (isV3) {
+    closeSync(ctxFd); closeSync(cardsFd); closeSync(candsFd); closeSync(candIdxFd);
+    writeFileSync(join(args.out, 'card-off.i32'), Buffer.from(Int32Array.from(cardOffsets).buffer));
+    writeFileSync(join(args.out, 'cand-off.i32'), Buffer.from(Int32Array.from(candOffsets).buffer));
+  } else {
+    closeSync(obsFd); closeSync(maskFd);
+  }
+  closeSync(actFd);
 
   const meta = {
-    format: 'monopdeal-demos-v1',
+    format: isV3 ? 'monopdeal-demos-v3' : 'monopdeal-demos-v1',
     mode: 'dagger',
     createdAt: new Date().toISOString(),
-    command: `record-dagger.ts --games ${args.games} --out ${args.out} --student ${args.student} --teacher ${args.teacher}`,
+    command: `record-dagger.ts --games ${args.games} --out ${args.out} --student ${args.student} --teacher ${args.teacher} --format ${args.format}`,
     count: totalLabeled,
-    featureSize: 288,
     maxActions: 128,
-    files: {
-      obs: 'obs.f32 — little-endian float32, count*288',
-      actions: 'actions.i32 — little-endian int32, count (teacher labels)',
-      masks: 'masks.u8 — uint8, count*128 (1 = valid action)',
-    },
+    ...(isV3
+      ? {
+          cardRaw: CARD_RAW,
+          ctxRaw: CTX_RAW,
+          candRaw: CAND_RAW,
+          files: {
+            ctx: `ctx.f32 — little-endian float32, count*${CTX_RAW}`,
+            cards: `cards.f32 — float32, totalCards*${CARD_RAW} (ragged)`,
+            cardOffsets: 'card-off.i32 — int32, count+1 cumulative card offsets',
+            cands: `cands.f32 — float32, totalCands*${CAND_RAW} (ragged)`,
+            candOffsets: 'cand-off.i32 — int32, count+1 cumulative candidate offsets',
+            candIdx: 'cand-idx.i32 — int32, totalCands primitive action indices',
+            actions: 'actions.i32 — little-endian int32, count (teacher labels)',
+          },
+        }
+      : {
+          featureSize: 288,
+          files: {
+            obs: 'obs.f32 — little-endian float32, count*288',
+            actions: 'actions.i32 — little-endian int32, count (teacher labels)',
+            masks: 'masks.u8 — uint8, count*128 (1 = valid action)',
+          },
+        }),
     games: args.games,
     playerCounts,
     student: args.student,

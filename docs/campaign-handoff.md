@@ -7,6 +7,44 @@
 > de chaque run sous `packages/python-rl/data/checkpoints/` et
 > `packages/ai/data/champion-stats.json`.
 
+---
+
+## ADDENDUM 2026-12-20 ~22:40 UTC — session architecture v3 (prioritaire sur les sections 2/4/8 ci-dessous)
+
+**Phase 1 candidate-centric du plan arch v3 est IMPLÉMENTÉE et MESURÉE.**
+Spec : `docs/architecture-v3.md`. Résultats : `packages/ai/data/v3-dagger-stats.json`.
+Tout le travail v3 est **NON commité** (20 fichiers modifiés + nouveaux dans ce repo).
+
+- Nouvelle lignée de policies **au-dessus du champion**, sans aucun PPO
+  (arena seedée 42, 300 parties/format vs HeuristicAI, protocole validé par
+  re-run du champion = 21.8 % pooled identique) :
+  - v3 BC seul : 17.9 % pooled (v2 BC seul : 13.6 %)
+  - v3 DAgger r1 : 21.8 % (tie champion) · **r2 : 23.7 %** · **r3 : 23.6 %**
+    (champion v2 : 21.8 %) — r2/r3 **battent le champion**.
+  - Inits : `packages/ai/data/v3-bc-init.json`, `v3-dagger-r1/r2/r3-init.json`.
+  - Démos : `packages/ai/data/demos-v3` + `demos-v3-dagger-r1..r3`.
+- Outils v3 ajoutés : `record.ts`/`record-dagger.ts --format v3`,
+  `scripts/concat-demos-v3.py` (concat ragged — le `cat` v2 de dagger-cycle.sh
+  ne marche PAS en v3, offsets à re-baser), `pretrain.py --arch v3`,
+  `train.py --arch v3`, `scripts/smoke_test_v3.py`, `scripts/test_v3.py`,
+  `check_parity.py --arch v3` (parité TS/Python PASS 1.5e-8).
+- **Scale-6 a DIVERGÉ** (tué auto à 2.23M/10M, trunc=0.63) — verdict dans
+  `packages/python-rl/data/checkpoints/ppo-scale-6/run-meta.json` : init
+  phaseC1 + ligue self-play amplifient le stall. Leçon pour la suite :
+  init DAgger BC pur, self-play prudent.
+- Prochaine étape proposée (décision utilisateur en attente) : burst PPO v3
+  court depuis `v3-dagger-r2-init.json` (ancre 100 % bot, gamma=1.0, pas de
+  self-play au départ) pour valider la dynamique PPO sur v3, puis scale si
+  sain. `DriverPolicyStrategy` (jeu live) volontairement NON cablé v3.
+- Piège connu : les scripts Python chargent `model.py` par chemin de fichier
+  → instances de module doubles ; le dispatch v2/v3 est duck-typé
+  (hasattr), ne pas réintroduire de isinstance.
+- Smoke test v2 (`scripts/smoke_test.py`) : 1 check flaky préexistant
+  (« value loss decreases across epochs »), vérifié identique sur code
+  d'origine — ne pas chercher de régression v3 là-dedans.
+
+---
+
 ## 1. Champion actuel (meilleure policy mesurée)
 
 - Fichier : `packages/ai/data/ppo-champion.json` = burst6 `evals/ckpt_step24576.json`

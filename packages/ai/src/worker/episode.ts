@@ -10,8 +10,9 @@
  * - heuristic ('random'|'easy'|'medium'|'aggressive'|'hoarder'): existing
  *   AIStrategy implementations driven Simulator-style (JSN-chain counters
  *   auto-declined — same known simplification as the old Simulator).
- * - 'policy': DecisionDriver + InferNetwork (argmax) on weights loaded from
- *   `weightsPath` (monopdeal-ppo-v2 JSON, spec section 4) — self-play league.
+ * - 'policy': DecisionDriver + policy net (argmax) on weights loaded from
+ *   `weightsPath` via loadPolicyNet (v2 `monopdeal-ppo-v2` or v3
+ *   `monopdeal-ppo-v3`, docs/architecture-v3.md) — self-play league.
  *
  * Determinism: `reset.seed` installs a seeded PRNG (mulberry32) as
  * Math.random for the lifetime of the episode, covering the deck shuffle and
@@ -37,7 +38,9 @@ import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { HoarderAI } from '../../../server/src/game/ai/HoarderAI.js';
 import { HeuristicAI } from '../../../server/src/game/ai/HeuristicAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
-import { InferNetwork } from '../infer/InferNetwork.js';
+import { encodeV3, CTX_RAW, type V3Obs } from '../features/CandidateEncoder.js';
+import { loadPolicyNet, encodeForPolicy, argmaxPolicy, type PolicyNet } from '../infer/loadPolicy.js';
+import { policyFingerprint } from '../arena-runner.js';
 import { REWARD, RewardTracker } from './rewards.js';
 
 export type HeuristicKind = 'random' | 'easy' | 'medium' | 'aggressive' | 'hoarder' | 'heuristic';
@@ -50,13 +53,26 @@ export interface ResetConfig {
   seed: number;
   playerCount: number;
   opponents: OpponentConfig[];
+  /** Observation/protocol architecture for the AGENT seat: 'v2' (flat 288-d,
+   *  default) or 'v3' (candidate-centric ragged, docs/architecture-v3.md).
+   *  Policy opponents are always driven by their own weights' version. */
+  arch?: 'v2' | 'v3';
 }
 
 export interface ObsPacket {
-  obs: number[];        // FEATURE_SIZE (288) floats
+  obs: number[];        // v2: FEATURE_SIZE (288) floats; v3: empty
   mask: boolean[];      // MAX_ACTIONS (128) bools
   reward: number;       // accumulated since the previous packet
   done: boolean;
+  /** v3 candidate-centric observation (present iff reset arch === 'v3'). */
+  v3?: {
+    ctx: number[];      // CTX_RAW floats
+    cards: number[];    // nCards * CARD_RAW floats
+    nCards: number;
+    cands: number[];    // nCands * CAND_RAW floats
+    candIdx: number[];  // nCands primitive action indices
+    nCands: number;
+  };
   info: {
     context: string;    // decision context label, or 'terminal' when done
     winner: boolean | null; // true/false = agent won/lost; null = no winner (truncated)
@@ -69,6 +85,11 @@ export const AGENT_ID = 'agent';
 const MAX_ITERATIONS = 3000;   // spec section 5 episode cap
 const MAX_POLICY_STEPS = 128;  // driver steps per policy-seat drive call
 const STUCK_LIMIT = 8;         // consecutive no-progress iterations before force-progress
+/** Cycle detection threshold for the agent seat — same value as
+ *  arena-runner's policyRunSeen so training/eval episodes share the arena's
+ *  semantics: the same decision point (state + hand + discard + context +
+ *  mask) seen 3 times means the policy is looping. */
+const AGENT_CYCLE_LIMIT = 3;
 
 /** mulberry32 — same PRNG as scripts/decisions-smoke.ts. */
 function mulberry32(seed: number): () => number {
@@ -85,7 +106,7 @@ const ORIGINAL_RANDOM = Math.random;
 
 type Seat =
   | { kind: 'heuristic'; strategy: AIStrategy }
-  | { kind: 'policy'; driver: DecisionDriver; net: InferNetwork };
+  | { kind: 'policy'; driver: DecisionDriver; net: PolicyNet };
 
 function contextLabel(dp: DecisionPoint): string {
   return dp.paramKind ? `${dp.kind}/${dp.paramKind}` : dp.kind;
@@ -128,12 +149,18 @@ export class Episode {
   private readonly agentDriver: DecisionDriver;
   private readonly tracker: RewardTracker;
   private readonly seats = new Map<string, Seat>();
+  private readonly arch: 'v2' | 'v3';
   private iterations = 0;
   /** Iteration cap scaled by player count: 3p/4p games need more driver
    *  iterations per turn (more seats -> more engine mutations per turn), and
    *  the flat 3000 cap truncated ~58% of multi-player games, destroying the
    *  win signal. 2p=3000, 3p=4500, 4p=6000. */
   private readonly maxIterations: number;
+  /** Decision-point fingerprints seen this episode (agent seat only) —
+   *  cycle detection, mirrors arena-runner's policyRunSeen. Cleared whenever
+   *  a non-agent step runs (heuristic seats are stochastic between agent
+   *  decisions), so it accumulates across consecutive agent decisions only. */
+  private readonly agentFingerprints = new Map<string, number>();
   private done = false;
   private truncated = false;
   private lastContext = 'none';
@@ -147,6 +174,7 @@ export class Episode {
       throw new Error(`opponents must list exactly playerCount - 1 (${config.playerCount - 1}) seats`);
     }
     this.maxIterations = Math.round((MAX_ITERATIONS * config.playerCount) / 2);
+    this.arch = config.arch === 'v3' ? 'v3' : 'v2';
 
     // Seeded RNG for the episode lifetime (deck shuffle + heuristic randomness).
     Math.random = mulberry32(typeof config.seed === 'number' ? config.seed : 0);
@@ -163,10 +191,10 @@ export class Episode {
     config.opponents.forEach((oc, i) => {
       const id = `opp${i}`;
       if (oc.kind === 'policy') {
-        let net: InferNetwork;
+        let net: PolicyNet;
         try {
           const doc = JSON.parse(readFileSync(oc.weightsPath, 'utf8'));
-          net = InferNetwork.fromJSON(doc);
+          net = loadPolicyNet(doc);
         } catch (err) {
           throw new Error(`failed to load policy weights from '${oc.weightsPath}': ${
             err instanceof Error ? err.message : String(err)}`);
@@ -250,9 +278,23 @@ export class Episode {
       // Agent decision point? Stop and hand control to the caller.
       const dp = this.agentDriver.current();
       if (dp) {
+        // Cycle detection (mirrors arena-runner): the same decision point
+        // seen AGENT_CYCLE_LIMIT times means the policy is looping. Truncate
+        // now with a clean -3 signal instead of bleeding ~1500 decisions to
+        // the iteration cap (the stall divergence mode of the campaign).
+        const fp = policyFingerprint(this.engine, AGENT_ID, dp);
+        const seen = (this.agentFingerprints.get(fp) ?? 0) + 1;
+        this.agentFingerprints.set(fp, seen);
+        if (seen >= AGENT_CYCLE_LIMIT) {
+          this.finish(true);
+          return;
+        }
         this.lastContext = contextLabel(dp);
         return;
       }
+      // A non-agent step is about to run — clear cycle counters (same
+      // semantics as arena-runner's policyRunSeen.clear()).
+      this.agentFingerprints.clear();
 
       // Livelock guard: force progress if nothing changed for a while.
       const sig = stateSignature(state);
@@ -398,21 +440,20 @@ export class Episode {
   }
 
   /**
-   * Drive a policy seat through its DecisionDriver with InferNetwork argmax
-   * until the seat has no decision point (whole param chains, payment
+   * Drive a policy seat through its DecisionDriver with the policy net argmax
+   * (version-dispatched via loadPolicy) until the seat has no decision point (whole param chains, payment
    * selections and respond contexts resolve inside this call).
    */
-  private drivePolicySeat(playerId: string, seat: { driver: DecisionDriver; net: InferNetwork }): void {
+  private drivePolicySeat(playerId: string, seat: { driver: DecisionDriver; net: PolicyNet }): void {
     for (let step = 0; step < MAX_POLICY_STEPS; step++) {
       const dp = seat.driver.current();
       if (!dp) return;
       const state = this.engine.getState();
       const hand = this.engine.getHand(playerId);
-      const obs = encodeState(state, hand, playerId, decisionInfoOf(dp), this.engine.getFullDiscardPile());
-      const { probs } = seat.net.forward(obs, dp.mask);
+      const input = encodeForPolicy(seat.net, state, hand, playerId, dp, this.engine.getFullDiscardPile());
       let idx: number;
       try {
-        idx = seat.net.argmaxAction(probs, dp.mask);
+        idx = argmaxPolicy(seat.net, input);
       } catch {
         this.forceProgress(state);
         return;
@@ -470,16 +511,40 @@ export class Episode {
 
     let obs: number[];
     let mask: boolean[];
+    let v3: ObsPacket['v3'];
     if (dp) {
       const hand = this.engine.getHand(AGENT_ID);
-      const features = encodeState(
-        state, hand, AGENT_ID, decisionInfoOf(dp), this.engine.getFullDiscardPile());
-      obs = Array.from(features);
-      mask = [...dp.mask];
+      if (this.arch === 'v3') {
+        const enc: V3Obs = encodeV3(state, hand, AGENT_ID, dp, this.engine.getFullDiscardPile());
+        obs = [];
+        mask = enc.mask;
+        v3 = {
+          ctx: Array.from(enc.ctx),
+          cards: Array.from(enc.cards),
+          nCards: enc.nCards,
+          cands: Array.from(enc.cands),
+          candIdx: Array.from(enc.candIdx),
+          nCands: enc.nCands,
+        };
+      } else {
+        const features = encodeState(
+          state, hand, AGENT_ID, decisionInfoOf(dp), this.engine.getFullDiscardPile());
+        obs = Array.from(features);
+        mask = [...dp.mask];
+      }
       this.lastContext = contextLabel(dp);
     } else {
-      obs = new Array<number>(FEATURE_SIZE).fill(0);
       mask = new Array<boolean>(MAX_ACTIONS).fill(false);
+      if (this.arch === 'v3') {
+        obs = [];
+        v3 = {
+          ctx: new Array<number>(CTX_RAW).fill(0),
+          cards: [], nCards: 0,
+          cands: [], candIdx: [], nCands: 0,
+        };
+      } else {
+        obs = new Array<number>(FEATURE_SIZE).fill(0);
+      }
     }
 
     return {
@@ -487,6 +552,7 @@ export class Episode {
       mask,
       reward: this.tracker.consume(),
       done: this.done,
+      v3,
       info: {
         context: this.done ? 'terminal' : this.lastContext,
         winner: state.winnerId ? state.winnerId === AGENT_ID : null,

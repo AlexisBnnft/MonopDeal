@@ -11,6 +11,14 @@
  *        [0x02][u32le len][utf8 message]             error
  *   flags: bit0 done, bit1 truncated, bits2-3 winner (0=null, 1=false, 2=true)
  *
+ * Binary frames v3 (reset config arch='v3', candidate-centric —
+ * docs/architecture-v3.md section 6): same input frames; the obs output frame
+ * is variable-length:
+ *   out: [0x01][ctx 97 f32le][u32le nCards][cards nCards*53 f32le]
+ *        [u32le nCands][cands nCands*143 f32le][candIdx nCands i32le]
+ *        [128 u8 mask][f64le reward][u8 flags][u32le turns]
+ *        [u16le ctxLen][ctx utf8]
+ *
  * Legacy JSON-lines (v1) is auto-detected when the first input byte is '{'
  * (kept for the TS selftest and any old client):
  *   in : {"cmd":"reset","seed":int,"playerCount":int,"opponents":[...]}
@@ -27,6 +35,7 @@
  */
 
 import { Episode, type ObsPacket, type ResetConfig } from './episode.js';
+import { CARD_RAW, CAND_RAW, CTX_RAW } from '../features/CandidateEncoder.js';
 
 let episode: Episode | null = null;
 
@@ -41,6 +50,40 @@ function sendObsBinary(packet: ObsPacket): void {
   let o = 0;
   buf[o++] = 0x01;
   for (let i = 0; i < OBS_FLOATS; i++) { buf.writeFloatLE(packet.obs[i], o); o += 4; }
+  for (let i = 0; i < MASK_BYTES; i++) { buf[o++] = packet.mask[i] ? 1 : 0; }
+  buf.writeDoubleLE(packet.reward, o); o += 8;
+  const w = packet.info.winner;
+  buf[o++] = (packet.done ? 1 : 0)
+    | (packet.info.truncated ? 2 : 0)
+    | ((w === null ? 0 : w ? 2 : 1) << 2);
+  buf.writeUInt32LE(packet.info.turns >>> 0, o); o += 4;
+  buf.writeUInt16LE(ctx.length, o); o += 2;
+  ctx.copy(buf, o);
+  process.stdout.write(buf);
+}
+
+// ─── v3 binary output frames (candidate-centric, variable length) ──────────
+// [0x01][ctx CTX_RAW x f32le][u32le nCards][cards nCards*CARD_RAW x f32le]
+//        [u32le nCands][cands nCands*CAND_RAW x f32le][candIdx nCands x i32le]
+//        [mask 128 x u8][f64le reward][u8 flags][u32le turns]
+//        [u16le ctxLen][ctx utf8]
+
+function sendObsBinaryV3(packet: ObsPacket): void {
+  const v3 = packet.v3;
+  if (!v3) throw new Error('sendObsBinaryV3: packet has no v3 fields');
+  const ctx = Buffer.from(packet.info.context, 'utf8');
+  const total = 1 + CTX_RAW * 4 + 4 + v3.cards.length * 4 + 4
+    + v3.cands.length * 4 + v3.candIdx.length * 4
+    + MASK_BYTES + 8 + 1 + 4 + 2 + ctx.length;
+  const buf = Buffer.allocUnsafe(total);
+  let o = 0;
+  buf[o++] = 0x01;
+  for (let i = 0; i < CTX_RAW; i++) { buf.writeFloatLE(v3.ctx[i], o); o += 4; }
+  buf.writeUInt32LE(v3.nCards >>> 0, o); o += 4;
+  for (let i = 0; i < v3.cards.length; i++) { buf.writeFloatLE(v3.cards[i], o); o += 4; }
+  buf.writeUInt32LE(v3.nCands >>> 0, o); o += 4;
+  for (let i = 0; i < v3.cands.length; i++) { buf.writeFloatLE(v3.cands[i], o); o += 4; }
+  for (let i = 0; i < v3.candIdx.length; i++) { buf.writeInt32LE(v3.candIdx[i], o); o += 4; }
   for (let i = 0; i < MASK_BYTES; i++) { buf[o++] = packet.mask[i] ? 1 : 0; }
   buf.writeDoubleLE(packet.reward, o); o += 8;
   const w = packet.info.winner;
@@ -86,8 +129,10 @@ function sendError(message: string): void {
 }
 
 function sendObs(packet: ObsPacket): void {
-  if (mode === 'binary') sendObsBinary(packet);
-  else sendJSON({ type: 'obs', ...packet });
+  if (mode === 'binary') {
+    if (packet.v3) sendObsBinaryV3(packet);
+    else sendObsBinary(packet);
+  } else sendJSON({ type: 'obs', ...packet });
 }
 
 function handleReset(msg: ResetConfig & { seed?: number }): void {

@@ -16,17 +16,56 @@ import dataclasses
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
-from monopdeal_rl.model import TorchPolicy
+from monopdeal_rl.model import TorchPolicy, TorchPolicyV3
 
 # env_index -> options dict for env.reset() (e.g. freshly sampled opponents).
 ResetOptionsFn = Callable[[int], dict | None]
+
+
+# ─── Observation abstraction (v2 flat array / v3 candidate-centric dict) ────
+# v2 obs: np.ndarray (FEATURE_SIZE,). v3 obs: dict of fixed-shape padded
+# arrays (docs/architecture-v3.md section 6). The helpers below let the PPO
+# rollout/update code stay architecture-agnostic; the policy forward itself
+# dispatches on the model class (TorchPolicy vs TorchPolicyV3).
+
+def _obs_to_batch(obs, device) -> Any:
+    """One env observation -> batched tensors (batch dim 0 inserted)."""
+    if isinstance(obs, dict):
+        return {
+            k: torch.as_tensor(np.asarray(v), device=device).unsqueeze(0)
+            for k, v in obs.items()
+        }
+    return torch.as_tensor(obs, dtype=torch.float32, device=device).unsqueeze(0)
+
+
+def _stack_obs(obs_list: list, device) -> Any:
+    """List of per-step observations -> batched tensors."""
+    first = obs_list[0]
+    if isinstance(first, dict):
+        return {
+            k: torch.from_numpy(np.stack([o[k] for o in obs_list])).to(device)
+            for k in first
+        }
+    return torch.from_numpy(np.stack(obs_list)).to(device)
+
+
+def _index_obs(batch, idx) -> Any:
+    if isinstance(batch, dict):
+        return {k: v[idx] for k, v in batch.items()}
+    return batch[idx]
+
+
+def _obs_batch_size(batch) -> int:
+    if isinstance(batch, dict):
+        return int(next(iter(batch.values())).shape[0])
+    return int(batch.shape[0])
 
 
 @dataclass
@@ -67,7 +106,7 @@ class PPO:
     def __init__(
         self,
         envs,
-        policy: TorchPolicy | None = None,
+        policy: TorchPolicy | TorchPolicyV3 | None = None,
         config: PPOConfig | None = None,
         device: str = "cpu",
     ) -> None:
@@ -82,7 +121,7 @@ class PPO:
         self.num_steps = 0  # total env steps collected (persisted in checkpoints)
         self.total_timesteps = 0  # set by learn(); drives the entropy schedule
         self._needs_reset = [True] * len(self.envs)
-        self._cur_obs: list[np.ndarray | None] = [None] * len(self.envs)
+        self._cur_obs: list[Any] = [None] * len(self.envs)
         # Episode reward/length accumulators persist across rollout boundaries
         # so episodes spanning multiple collect_rollout() calls are counted whole.
         self._cur_ep_reward = [0.0] * len(self.envs)
@@ -91,8 +130,8 @@ class PPO:
     # ─── rollout collection ────────────────────────────────────────────────
 
     @torch.no_grad()
-    def _value_of(self, obs: np.ndarray, mask: np.ndarray) -> float:
-        obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
+    def _value_of(self, obs: Any, mask: np.ndarray) -> float:
+        obs_t = _obs_to_batch(obs, self.device)
         mask_t = torch.as_tensor(mask, dtype=torch.bool, device=self.device).unsqueeze(0)
         _, value = self.policy(obs_t, mask_t)
         return float(value.squeeze(0).item())
@@ -123,7 +162,7 @@ class PPO:
             if self._needs_reset[env_idx]:
                 self._reset_env(env_idx, reset_options_fn, episode_stats)
 
-            obs_buf: list[np.ndarray] = []
+            obs_buf: list[Any] = []
             mask_buf: list[np.ndarray] = []
             act_buf: list[int] = []
             logp_buf: list[float] = []
@@ -135,7 +174,7 @@ class PPO:
                 obs = self._cur_obs[env_idx]
                 assert obs is not None
                 mask = env.action_masks()
-                obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
+                obs_t = _obs_to_batch(obs, self.device)
                 mask_t = torch.as_tensor(mask, dtype=torch.bool, device=self.device).unsqueeze(0)
                 logprobs, value = self.policy(obs_t, mask_t)
                 dist = Categorical(logits=logprobs)  # masked categorical sampling
@@ -187,7 +226,7 @@ class PPO:
             ret = adv + np.asarray(val_buf, dtype=np.float32)
 
             return {
-                "obs": np.asarray(obs_buf, dtype=np.float32),
+                "obs_list": obs_buf,
                 "masks": np.asarray(mask_buf, dtype=bool),
                 "actions": np.asarray(act_buf, dtype=np.int64),
                 "logps": np.asarray(logp_buf, dtype=np.float32),
@@ -213,7 +252,7 @@ class PPO:
             results = [self._collect_one_env(0, T, reset_options_fn)]
 
         episode_stats = [e for r in results for e in r["episode_stats"]]
-        obs_all = [r["obs"] for r in results]
+        all_obs = [o for r in results for o in r["obs_list"]]
         mask_all = [r["masks"] for r in results]
         act_all = [r["actions"] for r in results]
         logp_all = [r["logps"] for r in results]
@@ -221,7 +260,7 @@ class PPO:
         ret_all = [r["ret"] for r in results]
 
         batch = {
-            "obs": torch.from_numpy(np.concatenate(obs_all)).to(self.device),
+            "obs": _stack_obs(all_obs, self.device),
             "masks": torch.from_numpy(np.concatenate(mask_all)).to(self.device),
             "actions": torch.from_numpy(np.concatenate(act_all)).to(self.device),
             "old_logprobs": torch.from_numpy(np.concatenate(logp_all)).to(self.device),
@@ -238,7 +277,7 @@ class PPO:
         actions, old_logprobs = batch["actions"], batch["old_logprobs"]
         returns = batch["returns"]
         adv = batch["advantages"]
-        n = obs.shape[0]
+        n = _obs_batch_size(obs)
 
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)  # advantage normalization
 
@@ -254,7 +293,7 @@ class PPO:
             epoch_count = 0
             for start in range(0, n, cfg.minibatch_size):
                 mb = idx[start : start + cfg.minibatch_size]
-                logprobs, values = self.policy(obs[mb], masks[mb])
+                logprobs, values = self.policy(_index_obs(obs, mb), masks[mb])
                 dist = Categorical(logits=logprobs)
                 new_logprobs = dist.log_prob(actions[mb])
                 entropy = dist.entropy().mean()
@@ -316,7 +355,7 @@ class PPO:
             ) * progress
             batch, roll_stats = self.collect_rollout(reset_options_fn)
             upd_stats = self.update(batch, ent_coeff)
-            self.num_steps += int(batch["obs"].shape[0])
+            self.num_steps += _obs_batch_size(batch["obs"])
             record = {
                 **roll_stats,
                 **upd_stats,
@@ -365,7 +404,7 @@ class PPO:
 
 @torch.no_grad()
 def evaluate_policy(
-    policy: TorchPolicy,
+    policy: TorchPolicy | TorchPolicyV3,
     env,
     n_episodes: int,
     reset_options_fn: ResetOptionsFn | None = None,
@@ -401,7 +440,7 @@ def evaluate_policy(
         done = False
         while not done:
             mask = env.action_masks()
-            obs_t = torch.as_tensor(obs, dtype=torch.float32, device=device).unsqueeze(0)
+            obs_t = _obs_to_batch(obs, device)
             mask_t = torch.as_tensor(mask, dtype=torch.bool, device=device).unsqueeze(0)
             logprobs, _ = policy(obs_t, mask_t)
             action = int(logprobs.argmax(dim=-1).item())

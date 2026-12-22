@@ -287,10 +287,10 @@ export function turnActionCandidates(state: GameState, hand: AnyCard[], myId: st
     const card = sorted[i];
     const chain = defaultChainFor(card);
     if (chain && chainCompletable(card, chain, state, hand, myId)) {
-      cands.push({ index: IDX_PLAY_SLOT_BASE + i, label: `play ${card.name}` });
+      cands.push({ index: IDX_PLAY_SLOT_BASE + i, label: `play ${card.name}`, sem: { cardId: card.id } });
     }
     if (card.type !== 'property' && card.type !== 'property_wildcard') {
-      cands.push({ index: IDX_BANK_SLOT_BASE + i, label: `bank ${card.name}` });
+      cands.push({ index: IDX_BANK_SLOT_BASE + i, label: `bank ${card.name}`, sem: { cardId: card.id } });
     }
   }
   if (tableWildcards(me).length > 0) {
@@ -353,7 +353,7 @@ export function paymentCandidates(
   for (let i = 0; i < selectable.length; i++) {
     if (selectedIds.has(selectable[i].id)) continue;
     unselectedSelectable = true;
-    cands.push({ index: IDX_PAY_SLOT_BASE + i, label: `pay ${selectable[i].name}` });
+    cands.push({ index: IDX_PAY_SLOT_BASE + i, label: `pay ${selectable[i].name}`, sem: { cardId: selectable[i].id } });
   }
   // Finish is masked unless paidSoFar >= amountOwed or no selectable cards
   // remain. Guard: an empty selection is only finishable when the pool is
@@ -372,7 +372,7 @@ export function discardCandidates(hand: AnyCard[]): DecisionCandidate[] {
   const n = Math.min(sorted.length, MAX_HAND_SLOTS);
   const cands: DecisionCandidate[] = [];
   for (let i = 0; i < n; i++) {
-    cands.push({ index: IDX_DISCARD_SLOT_BASE + i, label: `discard ${sorted[i].name}` });
+    cands.push({ index: IDX_DISCARD_SLOT_BASE + i, label: `discard ${sorted[i].name}`, sem: { cardId: sorted[i].id } });
   }
   return cands;
 }
@@ -381,16 +381,26 @@ export function rearrangeCandidates(me: Player): { candidates: DecisionCandidate
   const wildcards = rearrangeableWildcards(me).slice(0, MAX_HAND_SLOTS);
   const cands: DecisionCandidate[] = [{ index: IDX_REARRANGE_SKIP, label: 'skip rearrange' }];
   for (let i = 0; i < wildcards.length; i++) {
-    cands.push({ index: IDX_REARRANGE_SLOT_BASE + i, label: `rearrange ${wildcards[i].card.name}` });
+    cands.push({ index: IDX_REARRANGE_SLOT_BASE + i, label: `rearrange ${wildcards[i].card.name}`, sem: { cardId: wildcards[i].card.id } });
   }
   return { candidates: cands, wildcards };
 }
 
 /** Map param candidates positionally onto slots 32..46 (truncated to the
- *  15 available slots — known limitation, same as hand slots). */
+ *  15 available slots — known limitation, same as hand slots). Carries the
+ *  ParamCandidate semantics into DecisionCandidate.sem for the v3 encoder. */
 export function paramSlotCandidates(cands: ParamCandidate[]): DecisionCandidate[] {
   return cands.slice(0, MAX_PARAM_SLOTS).map((c, k) => ({
     index: IDX_PARAM_SLOT_BASE + k,
     label: c.label,
+    sem: {
+      color: c.color,
+      targetPlayerId: c.targetPlayerId,
+      targetCardId: c.targetCardId,
+      offeredCardId: c.offeredCardId,
+      targetSetColor: c.targetSetColor,
+      dtrCardId: c.dtrCardId,
+      finishDtr: c.finishDtr,
+    },
   }));
 }

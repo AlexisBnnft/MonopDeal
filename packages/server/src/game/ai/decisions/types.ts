@@ -61,9 +61,24 @@ export type ParamKind =
   | 'rent-dtr'
   | 'rearrange-color';
 
+/** Semantic descriptor of a candidate, populated by the same enumerators the
+ *  driver uses (contexts.ts). Optional: the v2 flat-feature path ignores it.
+ *  Consumed by the v3 candidate-centric encoder (docs/architecture-v3.md). */
+export interface CandidateSem {
+  cardId?: string;           // involved card (play/bank/pay/discard/rearrange slots)
+  color?: PropertyColor;     // target color (color params)
+  targetPlayerId?: string;   // target opponent
+  targetCardId?: string;     // target card (steal-card, fd-their-card)
+  offeredCardId?: string;    // offered card (fd-my-card)
+  targetSetColor?: PropertyColor; // target set (db-set, upgrade-set)
+  dtrCardId?: string;        // stacked DTR (rent-dtr)
+  finishDtr?: boolean;       // close the rent-dtr level
+}
+
 export interface DecisionCandidate {
   index: number;
   label: string;
+  sem?: CandidateSem;
 }
 
 export interface DecisionPoint {

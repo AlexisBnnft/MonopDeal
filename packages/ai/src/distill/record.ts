@@ -16,14 +16,15 @@
  *   action — the mapped global action index (0..127)
  *
  * Output (binary dataset, little-endian):
- *   obs.f32     float32, N*288
- *   actions.i32 int32,   N
- *   masks.u8    uint8,   N*128 (1 = valid)
+ *   format v1 (default): obs.f32 (N*288) / actions.i32 (N) / masks.u8 (N*128)
+ *   format v3 (--format v3, candidate-centric — docs/architecture-v3.md):
+ *     ctx.f32 (N*97) / cards.f32 + card-off.i32 (ragged) /
+ *     cands.f32 + cand-off.i32 (ragged) / cand-idx.i32 / actions.i32
  *   meta.json   {count, teachers, games, skipped, ...}
  *
  * CLI:
  *   npx -y tsx packages/ai/src/distill/record.ts \
- *     --games 2000 --out packages/ai/data/demos --teacher mix
+ *     --games 2000 --out packages/ai/data/demos --teacher mix [--format v1|v3]
  *
  * Known simplifications (consistent with the old Simulator and the new
  * worker, docs/rl-architecture.md section 5):
@@ -66,6 +67,9 @@ import { AggressiveAI } from '../../../server/src/game/ai/AggressiveAI.js';
 import { EasyAI } from '../../../server/src/game/ai/EasyAI.js';
 import { HeuristicAI } from '../../../server/src/game/ai/HeuristicAI.js';
 import { encodeState, FEATURE_SIZE } from '../features/FeatureEncoder.js';
+import { encodeV3, CTX_RAW, CARD_RAW, CAND_RAW, type V3Obs } from '../features/CandidateEncoder.js';
+import type { DemoFormat, StepRecord } from './demoFormat.js';
+export type { DemoFormat, StepRecord } from './demoFormat.js';
 import {
   ActionMapper, decisionInfoOf, intentFromAction, intentFromDiscard, intentFromResponse,
   intentFromRearrange,
@@ -182,9 +186,10 @@ export function playOneGame(opts: {
   playerCount: number;
   teacherKind: TeacherKind;
   teacherSeat: number;
-  onRecord: (obs: Float32Array, mask: boolean[], action: number) => void;
+  format: DemoFormat;
+  onRecord: (rec: StepRecord) => void;
 }): GameStats {
-  const { gameIdx, playerCount, teacherKind, teacherSeat, onRecord } = opts;
+  const { gameIdx, playerCount, teacherKind, teacherSeat, format, onRecord } = opts;
   const players = Array.from({ length: playerCount }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
   const engine = new GameEngine(players);
   const teacherId = players[teacherSeat].id;
@@ -213,26 +218,28 @@ export function playOneGame(opts: {
   // rent on a multicolor-wildcard-only set, a wasted Deal Breaker, or an
   // orphan steal the primitive space cannot express) must not leave polluted
   // prefix steps in the dataset.
-  interface StepRec { obs: Float32Array; mask: boolean[]; action: number }
-  let stepSink: StepRec[] | null = null;
+  let stepSink: StepRecord[] | null = null;
   const onStep = (dp: DecisionPoint, index: number) => {
     const st = engine.getState();
     const hand = engine.getHand(teacherId);
-    const rec: StepRec = {
-      obs: encodeState(st, hand, teacherId, decisionInfoOf(dp), engine.getFullDiscardPile()),
-      mask: dp.mask,
-      action: index,
-    };
+    const rec: StepRecord = format === 'v3'
+      ? { format: 'v3', enc: encodeV3(st, hand, teacherId, dp, engine.getFullDiscardPile()), action: index }
+      : {
+          format: 'v1',
+          obs: encodeState(st, hand, teacherId, decisionInfoOf(dp), engine.getFullDiscardPile()),
+          mask: dp.mask,
+          action: index,
+        };
     if (stepSink) {
       stepSink.push(rec);
     } else {
-      onRecord(rec.obs, rec.mask, rec.action);
+      onRecord(rec);
       stats.decisions++;
     }
   };
 
   const applyMacro = (intent: TeacherIntent): MapResult => {
-    const buf: StepRec[] = [];
+    const buf: StepRecord[] = [];
     const prev = stepSink;
     stepSink = buf;
     let res: MapResult;
@@ -243,7 +250,7 @@ export function playOneGame(opts: {
     }
     if (res.ok) {
       for (const r of buf) {
-        onRecord(r.obs, r.mask, r.action);
+        onRecord(r);
         stats.decisions++;
       }
     }
@@ -425,6 +432,7 @@ interface CliArgs {
   games: number;
   out: string;
   teacher: TeacherKind | 'mix';
+  format: DemoFormat;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -432,6 +440,7 @@ function parseArgs(argv: string[]): CliArgs {
     games: 200,
     out: resolve(__dirname, '../../data/demos'),
     teacher: 'mix',
+    format: 'v1',
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -441,6 +450,10 @@ function parseArgs(argv: string[]): CliArgs {
     switch (key) {
       case '--games': args.games = Math.max(1, parseInt(val, 10) || 200); break;
       case '--out': args.out = resolve(val); break;
+      case '--format':
+        if (val === 'v1' || val === 'v3') args.format = val;
+        else throw new Error(`Unknown --format '${val}' (expected v1|v3)`);
+        break;
       case '--teacher':
         if (val === 'mix' || TEACHER_KINDS.includes(val as TeacherKind)) {
           args.teacher = val as CliArgs['teacher'];
@@ -449,7 +462,7 @@ function parseArgs(argv: string[]): CliArgs {
         }
         break;
       case '--help':
-        console.log('usage: record.ts [--games N] [--out DIR] [--teacher hard|medium|hoarder|aggressive|heuristic|mix]');
+        console.log('usage: record.ts [--games N] [--out DIR] [--teacher hard|medium|hoarder|aggressive|heuristic|mix] [--format v1|v3]');
         process.exit(0);
         break;
       default:
@@ -470,9 +483,23 @@ function main(): void {
   }
 
   mkdirSync(args.out, { recursive: true });
-  const obsFd = openSync(join(args.out, 'obs.f32'), 'w');
+  const isV3 = args.format === 'v3';
+  // v1 files
+  const obsFd = isV3 ? -1 : openSync(join(args.out, 'obs.f32'), 'w');
+  const maskFd = isV3 ? -1 : openSync(join(args.out, 'masks.u8'), 'w');
+  // v3 files
+  const ctxFd = isV3 ? openSync(join(args.out, 'ctx.f32'), 'w') : -1;
+  const cardsFd = isV3 ? openSync(join(args.out, 'cards.f32'), 'w') : -1;
+  const candsFd = isV3 ? openSync(join(args.out, 'cands.f32'), 'w') : -1;
+  const candIdxFd = isV3 ? openSync(join(args.out, 'cand-idx.i32'), 'w') : -1;
   const actFd = openSync(join(args.out, 'actions.i32'), 'w');
-  const maskFd = openSync(join(args.out, 'masks.u8'), 'w');
+  // v3 ragged offsets, accumulated in memory and written at the end.
+  // cardsWritten/candsWritten are ABSOLUTE cumulative counts across all games
+  // (the offsets must be dataset-global, not per-game).
+  const cardOffsets: number[] = isV3 ? [0] : [];
+  const candOffsets: number[] = isV3 ? [0] : [];
+  let cardsWritten = 0;
+  let candsWritten = 0;
 
   const perTeacherDecisions: Record<string, number> = {};
   const perTeacherMacros: Record<string, number> = {};
@@ -496,29 +523,62 @@ function main(): void {
     const teacherSeat = g % playerCount;
     playerCounts[String(playerCount)]++;
 
-    const obsBuf: Float32Array[] = [];
-    const actBuf: number[] = [];
-    const maskBuf: Uint8Array[] = [];
+    const recBuf: StepRecord[] = [];
 
     const stats = playOneGame({
       gameIdx: g, playerCount, teacherKind, teacherSeat,
-      onRecord: (obs, mask, action) => {
-        obsBuf.push(obs);
-        actBuf.push(action);
-        maskBuf.push(Uint8Array.from(mask, b => (b ? 1 : 0)));
-      },
+      format: args.format,
+      onRecord: (rec) => { recBuf.push(rec); },
     });
 
-    const n = actBuf.length;
+    const n = recBuf.length;
     if (n > 0) {
-      const obs = new Float32Array(n * FEATURE_SIZE);
-      for (let i = 0; i < n; i++) obs.set(obsBuf[i], i * FEATURE_SIZE);
-      writeSync(obsFd, Buffer.from(obs.buffer, obs.byteOffset, obs.byteLength));
-      const acts = Int32Array.from(actBuf);
+      const acts = new Int32Array(n);
+      if (isV3) {
+        let cardTotal = 0;
+        let candTotal = 0;
+        for (const r of recBuf) {
+          if (r.format !== 'v3') throw new Error('record: format mismatch in buffer');
+          cardTotal += r.enc.nCards;
+          candTotal += r.enc.nCands;
+        }
+        const ctxArr = new Float32Array(n * CTX_RAW);
+        const cardsArr = new Float32Array(cardTotal * CARD_RAW);
+        const candsArr = new Float32Array(candTotal * CAND_RAW);
+        const candIdxArr = new Int32Array(candTotal);
+        let co = 0;
+        let ko = 0;
+        for (let i = 0; i < n; i++) {
+          const r = recBuf[i] as { format: 'v3'; enc: V3Obs; action: number };
+          ctxArr.set(r.enc.ctx, i * CTX_RAW);
+          cardsArr.set(r.enc.cards, co);
+          candsArr.set(r.enc.cands, ko * CAND_RAW);
+          candIdxArr.set(r.enc.candIdx, ko);
+          acts[i] = r.action;
+          co += r.enc.cards.length;
+          ko += r.enc.nCands;
+          cardsWritten += r.enc.nCards;
+          candsWritten += r.enc.nCands;
+          cardOffsets.push(cardsWritten);
+          candOffsets.push(candsWritten);
+        }
+        writeSync(ctxFd, Buffer.from(ctxArr.buffer, ctxArr.byteOffset, ctxArr.byteLength));
+        writeSync(cardsFd, Buffer.from(cardsArr.buffer, cardsArr.byteOffset, cardsArr.byteLength));
+        writeSync(candsFd, Buffer.from(candsArr.buffer, candsArr.byteOffset, candsArr.byteLength));
+        writeSync(candIdxFd, Buffer.from(candIdxArr.buffer, candIdxArr.byteOffset, candIdxArr.byteLength));
+      } else {
+        const obs = new Float32Array(n * FEATURE_SIZE);
+        const masks = new Uint8Array(n * MAX_ACTIONS);
+        for (let i = 0; i < n; i++) {
+          const r = recBuf[i] as { format: 'v1'; obs: Float32Array; mask: boolean[]; action: number };
+          obs.set(r.obs, i * FEATURE_SIZE);
+          acts[i] = r.action;
+          for (let j = 0; j < MAX_ACTIONS; j++) masks[i * MAX_ACTIONS + j] = r.mask[j] ? 1 : 0;
+        }
+        writeSync(obsFd, Buffer.from(obs.buffer, obs.byteOffset, obs.byteLength));
+        writeSync(maskFd, Buffer.from(masks.buffer, masks.byteOffset, masks.byteLength));
+      }
       writeSync(actFd, Buffer.from(acts.buffer, acts.byteOffset, acts.byteLength));
-      const masks = new Uint8Array(n * MAX_ACTIONS);
-      for (let i = 0; i < n; i++) masks.set(maskBuf[i], i * MAX_ACTIONS);
-      writeSync(maskFd, Buffer.from(masks.buffer, masks.byteOffset, masks.byteLength));
     }
 
     totalDecisions += stats.decisions;
@@ -540,22 +600,48 @@ function main(): void {
     }
   }
 
-  closeSync(obsFd);
+  if (isV3) {
+    closeSync(ctxFd);
+    closeSync(cardsFd);
+    closeSync(candsFd);
+    closeSync(candIdxFd);
+    writeFileSync(join(args.out, 'card-off.i32'), Buffer.from(Int32Array.from(cardOffsets).buffer));
+    writeFileSync(join(args.out, 'cand-off.i32'), Buffer.from(Int32Array.from(candOffsets).buffer));
+  } else {
+    closeSync(obsFd);
+    closeSync(maskFd);
+  }
   closeSync(actFd);
-  closeSync(maskFd);
 
   const meta = {
-    format: 'monopdeal-demos-v1',
+    format: isV3 ? 'monopdeal-demos-v3' : 'monopdeal-demos-v1',
     createdAt: new Date().toISOString(),
-    command: `record.ts --games ${args.games} --out ${args.out} --teacher ${args.teacher}`,
+    command: `record.ts --games ${args.games} --out ${args.out} --teacher ${args.teacher} --format ${args.format}`,
     count: totalDecisions,
-    featureSize: FEATURE_SIZE,
     maxActions: MAX_ACTIONS,
-    files: {
-      obs: 'obs.f32 — little-endian float32, count*288',
-      actions: 'actions.i32 — little-endian int32, count',
-      masks: 'masks.u8 — uint8, count*128 (1 = valid action)',
-    },
+    ...(isV3
+      ? {
+          cardRaw: CARD_RAW,
+          ctxRaw: CTX_RAW,
+          candRaw: CAND_RAW,
+          files: {
+            ctx: `ctx.f32 — little-endian float32, count*${CTX_RAW}`,
+            cards: `cards.f32 — float32, totalCards*${CARD_RAW} (ragged)`,
+            cardOffsets: 'card-off.i32 — int32, count+1 cumulative card offsets',
+            cands: `cands.f32 — float32, totalCands*${CAND_RAW} (ragged)`,
+            candOffsets: 'cand-off.i32 — int32, count+1 cumulative candidate offsets',
+            candIdx: 'cand-idx.i32 — int32, totalCands primitive action indices',
+            actions: 'actions.i32 — little-endian int32, count',
+          },
+        }
+      : {
+          featureSize: FEATURE_SIZE,
+          files: {
+            obs: 'obs.f32 — little-endian float32, count*288',
+            actions: 'actions.i32 — little-endian int32, count',
+            masks: 'masks.u8 — uint8, count*128 (1 = valid action)',
+          },
+        }),
     games: args.games,
     playerCounts,
     teachers: perTeacherDecisions,
@@ -572,6 +658,7 @@ function main(): void {
 
   console.log('\n[record] done.');
   console.log(`  dataset           : ${args.out}`);
+  console.log(`  format            : ${meta.format}`);
   console.log(`  decisions (N)     : ${totalDecisions}`);
   console.log(`  teacher macros    : ${totalMacros}`);
   console.log(`  skipped macros    : ${totalSkipped} (skip rate ${(meta.skipRate * 100).toFixed(2)}%)`);

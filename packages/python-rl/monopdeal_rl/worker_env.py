@@ -38,6 +38,10 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from monopdeal_rl.model import (
+    CARD_RAW, CTX_RAW, CAND_RAW, MAX_CARDS, MAX_CANDS,
+)
+
 FEATURE_SIZE = 288
 MAX_ACTIONS = 128
 
@@ -66,6 +70,7 @@ class WorkerEnv(gym.Env):
         player_count: int = 2,
         opponents: list[dict] | None = None,
         protocol: str = "binary",
+        arch: str = "v2",
     ) -> None:
         super().__init__()
         self.repo_root = Path(repo_root) if repo_root is not None else find_repo_root()
@@ -95,6 +100,9 @@ class WorkerEnv(gym.Env):
         if protocol not in ("binary", "json"):
             raise ValueError(f"protocol must be 'binary' or 'json', got {protocol!r}")
         self.protocol = protocol
+        if arch not in ("v2", "v3"):
+            raise ValueError(f"arch must be 'v2' or 'v3', got {arch!r}")
+        self.arch = arch
         self.opponents = self._normalize_opponents(
             list(opponents)
             if opponents is not None
@@ -102,17 +110,42 @@ class WorkerEnv(gym.Env):
         )
         self._validate_opponents(self.opponents, self.player_count)
 
-        self.observation_space = spaces.Box(
-            low=-np.inf, high=np.inf, shape=(FEATURE_SIZE,), dtype=np.float32
-        )
+        if self.arch == "v3":
+            # Candidate-centric observation (docs/architecture-v3.md section 6):
+            # fixed-shape padded dict; the ragged wire format is padded here.
+            self.observation_space = spaces.Dict({
+                "ctx": spaces.Box(low=-np.inf, high=np.inf, shape=(CTX_RAW,), dtype=np.float32),
+                "cards": spaces.Box(low=-np.inf, high=np.inf, shape=(MAX_CARDS, CARD_RAW), dtype=np.float32),
+                "cardMask": spaces.Box(low=0, high=1, shape=(MAX_CARDS,), dtype=np.bool_),
+                "cands": spaces.Box(low=-np.inf, high=np.inf, shape=(MAX_CANDS, CAND_RAW), dtype=np.float32),
+                "candMask": spaces.Box(low=0, high=1, shape=(MAX_CANDS,), dtype=np.bool_),
+                "candIdx": spaces.Box(low=0, high=MAX_ACTIONS - 1, shape=(MAX_CANDS,), dtype=np.int64),
+            })
+        else:
+            self.observation_space = spaces.Box(
+                low=-np.inf, high=np.inf, shape=(FEATURE_SIZE,), dtype=np.float32
+            )
         self.action_space = spaces.Discrete(MAX_ACTIONS)
 
         self._proc: subprocess.Popen[str] | None = None
         self._stderr_file: tempfile._TemporaryFileWrapper | Any = None
-        self._last_obs = np.zeros(FEATURE_SIZE, dtype=np.float32)
+        self._last_obs: Any = (
+            self._zero_obs_v3() if self.arch == "v3"
+            else np.zeros(FEATURE_SIZE, dtype=np.float32)
+        )
         self._last_mask = np.zeros(MAX_ACTIONS, dtype=bool)
         self._last_done = False
         self._last_info: dict = {}
+
+    def _zero_obs_v3(self) -> dict[str, np.ndarray]:
+        return {
+            "ctx": np.zeros(CTX_RAW, dtype=np.float32),
+            "cards": np.zeros((MAX_CARDS, CARD_RAW), dtype=np.float32),
+            "cardMask": np.zeros(MAX_CARDS, dtype=bool),
+            "cands": np.zeros((MAX_CANDS, CAND_RAW), dtype=np.float32),
+            "candMask": np.zeros(MAX_CANDS, dtype=bool),
+            "candIdx": np.zeros(MAX_CANDS, dtype=np.int64),
+        }
 
     # ─── subprocess management ────────────────────────────────────────────
 
@@ -257,6 +290,8 @@ class WorkerEnv(gym.Env):
             raise RuntimeError(f"Worker error: {msg}")
         if rtype != self._RESP_OBS:
             raise RuntimeError(f"Unexpected worker frame type {rtype}")
+        if self.arch == "v3":
+            return self._recv_frame_v3()
         fixed = self._readexactly(self._FIXED_AFTER_TYPE)
         obs = np.frombuffer(fixed[0:self._OBS_BYTES], dtype="<f4").astype(np.float32)
         mask = np.frombuffer(
@@ -286,19 +321,115 @@ class WorkerEnv(gym.Env):
             },
         }
 
+    def _recv_frame_v3(self) -> dict:
+        """Parse a v3 variable-length obs frame (docs/architecture-v3.md
+        section 6). Layout mirrors packages/ai/src/worker/stdio.ts
+        sendObsBinaryV3."""
+        ctx = np.frombuffer(self._readexactly(CTX_RAW * 4), dtype="<f4").astype(np.float32)
+        (n_cards,) = struct.unpack("<I", self._readexactly(4))
+        if n_cards > MAX_CARDS:
+            raise RuntimeError(f"Worker sent nCards={n_cards} > MAX_CARDS={MAX_CARDS}")
+        cards = np.frombuffer(
+            self._readexactly(n_cards * CARD_RAW * 4), dtype="<f4"
+        ).astype(np.float32).reshape(n_cards, CARD_RAW)
+        (n_cands,) = struct.unpack("<I", self._readexactly(4))
+        if n_cands > MAX_CANDS:
+            raise RuntimeError(f"Worker sent nCands={n_cands} > MAX_CANDS={MAX_CANDS}")
+        cands = np.frombuffer(
+            self._readexactly(n_cands * CAND_RAW * 4), dtype="<f4"
+        ).astype(np.float32).reshape(n_cands, CAND_RAW)
+        cand_idx = np.frombuffer(
+            self._readexactly(n_cands * 4), dtype="<i4"
+        ).astype(np.int64)
+        mask = np.frombuffer(self._readexactly(MAX_ACTIONS), dtype=np.uint8).astype(bool)
+        (reward,) = struct.unpack("<d", self._readexactly(8))
+        flags = self._readexactly(1)[0]
+        (turns,) = struct.unpack("<I", self._readexactly(4))
+        (ctx_len,) = struct.unpack("<H", self._readexactly(2))
+        context = self._readexactly(ctx_len).decode("utf-8", "replace") if ctx_len else ""
+        done = bool(flags & 1)
+        truncated = bool(flags & 2)
+        wcode = (flags >> 2) & 3
+        winner = None if wcode == 0 else (wcode == 2)
+
+        # Pad the ragged wire data into the fixed-shape observation dict.
+        obs = self._zero_obs_v3()
+        obs["ctx"] = ctx
+        if n_cards:
+            obs["cards"][:n_cards] = cards
+            obs["cardMask"][:n_cards] = True
+        if n_cands:
+            obs["cands"][:n_cands] = cands
+            obs["candMask"][:n_cands] = True
+            obs["candIdx"][:n_cands] = cand_idx
+        return {
+            "type": "obs",
+            "obs": obs,
+            "mask": mask,
+            "reward": reward,
+            "done": done,
+            "info": {
+                "context": context,
+                "winner": winner,
+                "turns": turns,
+                "truncated": truncated,
+            },
+        }
+
     def _apply(self, msg: dict) -> float:
         """Store an obs message as the current state; returns its reward."""
-        obs = np.asarray(msg.get("obs"), dtype=np.float32)
-        mask = np.asarray(msg.get("mask"), dtype=bool)
-        if obs.shape != (FEATURE_SIZE,):
-            raise RuntimeError(f"Bad obs shape from worker: {obs.shape}")
-        if mask.shape != (MAX_ACTIONS,):
-            raise RuntimeError(f"Bad mask shape from worker: {mask.shape}")
-        self._last_obs = obs
+        if self.arch == "v3":
+            # Binary mode delivers an already-padded obs dict; JSON-lines
+            # mode delivers the ragged 'v3' payload — pad it here.
+            if isinstance(msg.get("obs"), dict):
+                obs = {k: np.asarray(v) for k, v in msg["obs"].items()}
+            else:
+                v3 = msg.get("v3")
+                if not isinstance(v3, dict):
+                    raise RuntimeError(f"Bad v3 obs from worker: {msg.get('obs')!r}")
+                obs = self._zero_obs_v3()
+                obs["ctx"] = np.asarray(v3.get("ctx"), dtype=np.float32)
+                n_cards = int(v3.get("nCards", 0))
+                n_cands = int(v3.get("nCands", 0))
+                if n_cards:
+                    obs["cards"][:n_cards] = np.asarray(v3.get("cards"), dtype=np.float32).reshape(n_cards, CARD_RAW)
+                    obs["cardMask"][:n_cards] = True
+                if n_cands:
+                    obs["cands"][:n_cands] = np.asarray(v3.get("cands"), dtype=np.float32).reshape(n_cands, CAND_RAW)
+                    obs["candMask"][:n_cands] = True
+                    obs["candIdx"][:n_cands] = np.asarray(v3.get("candIdx"), dtype=np.int64)
+            for key, shape in (
+                ("ctx", (CTX_RAW,)),
+                ("cards", (MAX_CARDS, CARD_RAW)),
+                ("cardMask", (MAX_CARDS,)),
+                ("cands", (MAX_CANDS, CAND_RAW)),
+                ("candMask", (MAX_CANDS,)),
+                ("candIdx", (MAX_CANDS,)),
+            ):
+                arr = np.asarray(obs.get(key))
+                if arr.shape != shape:
+                    raise RuntimeError(f"Bad v3 obs field {key!r} shape from worker: {arr.shape}")
+            mask = np.asarray(msg.get("mask"), dtype=bool)
+            if mask.shape != (MAX_ACTIONS,):
+                raise RuntimeError(f"Bad mask shape from worker: {mask.shape}")
+            self._last_obs = obs
+        else:
+            obs = np.asarray(msg.get("obs"), dtype=np.float32)
+            mask = np.asarray(msg.get("mask"), dtype=bool)
+            if obs.shape != (FEATURE_SIZE,):
+                raise RuntimeError(f"Bad obs shape from worker: {obs.shape}")
+            if mask.shape != (MAX_ACTIONS,):
+                raise RuntimeError(f"Bad mask shape from worker: {mask.shape}")
+            self._last_obs = obs
         self._last_mask = mask
         self._last_done = bool(msg.get("done", False))
         self._last_info = dict(msg.get("info") or {})
         return float(msg.get("reward", 0.0))
+
+    def _copy_obs(self) -> Any:
+        if isinstance(self._last_obs, dict):
+            return {k: v.copy() for k, v in self._last_obs.items()}
+        return self._last_obs.copy()
 
     # ─── gym API ───────────────────────────────────────────────────────────
 
@@ -307,7 +438,7 @@ class WorkerEnv(gym.Env):
         *,
         seed: int | None = None,
         options: dict | None = None,
-    ) -> tuple[np.ndarray, dict]:
+    ) -> tuple[Any, dict]:
         super().reset(seed=seed)
         options = options or {}
         player_count = int(options.get("playerCount", options.get("player_count", self.player_count)))
@@ -322,20 +453,26 @@ class WorkerEnv(gym.Env):
                     "seed": int(seed),
                     "playerCount": player_count,
                     "opponents": opponents,
+                    "arch": self.arch,
                 }
             )
             reward = self._apply(self._recv())
         else:
             payload = json.dumps(
-                {"seed": int(seed), "playerCount": player_count, "opponents": opponents}
+                {
+                    "seed": int(seed),
+                    "playerCount": player_count,
+                    "opponents": opponents,
+                    "arch": self.arch,
+                }
             ).encode("utf-8")
             self._send_frame(self._CMD_RESET, struct.pack("<I", len(payload)) + payload)
             reward = self._apply(self._recv_frame())
         info = dict(self._last_info)
         info["reset_reward"] = reward
-        return self._last_obs.copy(), info
+        return self._copy_obs(), info
 
-    def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
+    def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
         if self._last_done:
             raise RuntimeError("Episode is done; call reset() before step().")
         action = int(action)
@@ -349,7 +486,7 @@ class WorkerEnv(gym.Env):
             reward = self._apply(self._recv_frame())
         truncated = bool(self._last_info.get("truncated", False))
         terminated = self._last_done and not truncated
-        return self._last_obs.copy(), reward, terminated, truncated, dict(self._last_info)
+        return self._copy_obs(), reward, terminated, truncated, dict(self._last_info)
 
     def action_masks(self) -> np.ndarray:
         """Valid-action mask (bool, length 128) for the current decision point."""

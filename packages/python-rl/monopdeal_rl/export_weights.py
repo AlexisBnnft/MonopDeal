@@ -28,6 +28,9 @@ FORMAT = "monopdeal-ppo-v2"
 ARCH = "ln-resmlp-v1"
 ALGORITHM = "ppo-torch"
 
+FORMAT_V3 = "monopdeal-ppo-v3"
+ARCH_V3 = "cand-centric-v1"
+
 
 def _linear_to_json(linear: torch.nn.Linear) -> tuple[list[float], list[float]]:
     """Return (w, b) in JSON layout: w is [in, out] row-major (transposed)."""
@@ -43,13 +46,22 @@ def _ln_to_json(ln: torch.nn.LayerNorm) -> tuple[list[float], list[float]]:
 
 
 def export_weights(
-    model: TorchPolicy,
+    model: "TorchPolicy | TorchPolicyV3",
     path: str | Path,
     checkpoint_id: str = "",
     trained_at: str | None = None,
     extra_meta: dict | None = None,
 ) -> dict:
-    """Export model weights to the section-4 JSON format. Returns the document."""
+    """Export model weights to the section-4 JSON format. Returns the document.
+
+    Dispatches on the model shape: TorchPolicy -> monopdeal-ppo-v2,
+    TorchPolicyV3 -> monopdeal-ppo-v3 (docs/architecture-v3.md section 5).
+    Duck-typed (hasattr) rather than isinstance: the training scripts load
+    model.py by file path, which can create distinct module instances whose
+    classes would fail an isinstance check.
+    """
+    if hasattr(model, "card_emb") and hasattr(model, "scorer"):
+        return export_weights_v3(model, path, checkpoint_id, trained_at, extra_meta)
     w1, b1 = _linear_to_json(model.fc1)
     ln1g, ln1b = _ln_to_json(model.ln1)
     w2, b2 = _linear_to_json(model.fc2)
@@ -86,6 +98,64 @@ def export_weights(
     return doc
 
 
+def export_weights_v3(
+    model: "TorchPolicyV3",
+    path: str | Path,
+    checkpoint_id: str = "",
+    trained_at: str | None = None,
+    extra_meta: dict | None = None,
+) -> dict:
+    """Export TorchPolicyV3 weights to the monopdeal-ppo-v3 JSON format
+    (docs/architecture-v3.md section 5). Same [in, out] row-major convention
+    as v2 (matrices transposed from nn.Linear's [out, in])."""
+    m = _model_mod
+    wc, bc = _linear_to_json(model.card_emb)
+    wx, bx = _linear_to_json(model.ctx_emb)
+    wk, bk = _linear_to_json(model.cand_emb)
+    scorer_linears = [layer for layer in model.scorer if isinstance(layer, torch.nn.Linear)]
+    if len(scorer_linears) != 4:
+        raise ValueError(f"expected 4 Linear layers in scorer, got {len(scorer_linears)}")
+    ws1, bs1 = _linear_to_json(scorer_linears[0])
+    ws2, bs2 = _linear_to_json(scorer_linears[1])
+    ws3, bs3 = _linear_to_json(scorer_linears[2])
+    wo, bo = _linear_to_json(scorer_linears[3])
+    wv1, bv1 = _linear_to_json(model.value_fc1)
+    wv2, bv2 = _linear_to_json(model.value_fc2)
+
+    doc = {
+        "format": FORMAT_V3,
+        "arch": ARCH_V3,
+        "algorithm": ALGORITHM,
+        "cardRaw": m.CARD_RAW,
+        "ctxRaw": m.CTX_RAW,
+        "candRaw": m.CAND_RAW,
+        "maxActions": model.max_actions,
+        "maxCards": m.MAX_CARDS,
+        "maxCands": m.MAX_CANDS,
+        "checkpointId": checkpoint_id,
+        "trainedAt": trained_at or datetime.now(timezone.utc).isoformat(),
+        "weights": {
+            "wc": wc, "bc": bc,
+            "wx": wx, "bx": bx,
+            "wk": wk, "bk": bk,
+            "ws1": ws1, "bs1": bs1,
+            "ws2": ws2, "bs2": bs2,
+            "ws3": ws3, "bs3": bs3,
+            "wo": wo, "bo": bo,
+            "wv1": wv1, "bv1": bv1,
+            "wv2": wv2, "bv2": bv2,
+        },
+    }
+    if extra_meta:
+        doc.update(extra_meta)
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(doc, f)
+    return doc
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", help="Path to a TorchPolicy state_dict (.pt/.pth)")
@@ -93,8 +163,12 @@ def main() -> None:
     parser.add_argument("--checkpoint-id", default="")
     args = parser.parse_args()
 
-    model = TorchPolicy()
     state = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    # Sniff the architecture from the state_dict keys (v3 has card_emb.*).
+    if any(k.startswith("card_emb.") for k in state):
+        model = _model_mod.TorchPolicyV3()
+    else:
+        model = TorchPolicy()
     model.load_state_dict(state)
     model.eval()
     export_weights(model, args.out, checkpoint_id=args.checkpoint_id)

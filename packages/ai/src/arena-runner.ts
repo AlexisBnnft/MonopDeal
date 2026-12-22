@@ -5,7 +5,8 @@
  * (eval-arena.ts) and — later — the wave-2 training worker. Heuristic seats
  * are driven Simulator-style (AIStrategy + JSN-chain counters auto-declined,
  * the same known simplification as the old Simulator). Policy seats are
- * driven through DecisionDriver + InferNetwork with greedy argmax, so the
+ * driven through DecisionDriver + policy net (v2/v3 via loadPolicy) with
+ * greedy argmax, so the
  * exact action space / masks / observation encoder used in training are the
  * ones evaluated here.
  *
@@ -30,14 +31,13 @@ import { DecisionDriver } from '../../server/src/game/ai/decisions/DecisionDrive
 import { payablePool } from '../../server/src/game/ai/decisions/contexts.js';
 import {
   IDX_PARAM_CANCEL, IDX_PAY_FINISH, IDX_REARRANGE_SKIP,
-  type DecisionInfo, type DecisionPoint,
+  type DecisionPoint,
 } from '../../server/src/game/ai/decisions/types.js';
-import { encodeState } from './features/FeatureEncoder.js';
-import type { InferNetwork } from './infer/InferNetwork.js';
+import { encodeForPolicy, argmaxPolicy, type PolicyNet } from './infer/loadPolicy.js';
 
 export type SeatSpec =
   | { kind: 'heuristic'; name: string; make: () => AIStrategy }
-  | { kind: 'policy'; name: string; net: InferNetwork };
+  | { kind: 'policy'; name: string; net: PolicyNet };
 
 export interface EpisodeResult {
   /** Seat index of the winner, or null if the game did not finish. */
@@ -101,7 +101,7 @@ function playEpisodeInner(seats: SeatSpec[], opts: EpisodeOptions = {}): Episode
   const seatOfId = new Map(players.map((p, i) => [p.id, i]));
 
   const heuristics = new Map<number, AIStrategy>();
-  const policies = new Map<number, { driver: DecisionDriver; net: InferNetwork }>();
+  const policies = new Map<number, { driver: DecisionDriver; net: PolicyNet }>();
   seats.forEach((s, i) => {
     if (s.kind === 'heuristic') heuristics.set(i, s.make());
     else policies.set(i, { driver: new DecisionDriver(engine, `p${i}`), net: s.net });
@@ -277,7 +277,7 @@ function respondRobust(
  * choice depends on (engine state, own hand, discard pile, decision-context
  * descriptor and mask). Used for deterministic-cycle detection.
  */
-function policyFingerprint(engine: GameEngine, playerId: string, dp: DecisionPoint): string {
+export function policyFingerprint(engine: GameEngine, playerId: string, dp: DecisionPoint): string {
   return JSON.stringify([
     engine.getState(), engine.getHand(playerId), engine.getFullDiscardPile(),
     playerId, dp.kind, dp.paramKind ?? null, dp.activeCardId ?? null,
@@ -293,23 +293,16 @@ function policyFingerprint(engine: GameEngine, playerId: string, dp: DecisionPoi
 function runPolicyDecision(
   engine: GameEngine,
   driver: DecisionDriver,
-  net: InferNetwork,
+  net: PolicyNet,
   playerId: string,
   dp: DecisionPoint,
 ): number {
-  const info: DecisionInfo = {
-    kind: dp.kind,
-    activeCardId: dp.activeCardId,
-    amountOwed: dp.amountOwed,
-    amountPaidSoFar: dp.amountPaidSoFar,
-    paramChainDepth: dp.paramChainDepth,
-  };
-  const obs = encodeState(
-    engine.getState(), engine.getHand(playerId), playerId, info,
+  const input = encodeForPolicy(
+    net,
+    engine.getState(), engine.getHand(playerId), playerId, dp,
     engine.getFullDiscardPile(),
   );
-  const { probs } = net.forward(obs, dp.mask);
-  const idx = net.argmaxAction(probs, dp.mask);
+  const idx = argmaxPolicy(net, input);
 
   let fallbacks = 0;
   let res = driver.choose(idx);

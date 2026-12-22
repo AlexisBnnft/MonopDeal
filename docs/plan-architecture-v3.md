@@ -1,7 +1,9 @@
 # Plan — Architecture v3 « candidate-centric » pour dépasser HeuristicAI
 
-> Document de proposition. Statut : **proposé, non implémenté**. Décision en attente
-> (incrémentale d'abord ou candidate-centric direct). Rédigé le 2026-12-20.
+> Document de proposition. Statut : **Phase 1 implémentée le 2026-12-20** —
+> spec concrete et état d'implémentation dans `docs/architecture-v3.md`.
+> Décision prise : candidate-centric direct (Phase 1), code écrit pendant le
+> run scale-6, builds/évals lourds après son verdict. Rédigé le 2026-12-20.
 > Le contexte complet de la campagne est en section 0 ; l'historique chiffré
 > détaillé vit aussi dans le scratchpad de session `monopdeal-campaign-state.md`
 > et dans les `run-meta.json` / `train-log.txt` de chaque run sous
@@ -170,16 +172,36 @@ passe en v3 (architecture candidate-centric), `load_v2_weights` gère les deux.
 ## 3. Plan de migration
 
 ### Phase 0 — Incrémentale (recommandée en premier, 2–3 h)
-Tester l'hypothèse « la représentation est le blocage n°1 » sans tout réécrire :
-- Ajouter ~25 features à `FeatureEncoder` : banque propre **par dénomination**
-  (7), top-3 billets propres (3), par adversaire **max billet** + **nb billets
-  ≥ 5M** (2×3), « overpayment minimal réalisable » (greedy sur les dénoms,
-  1), « paiement exact possible depuis la banque » (1), valeur min/max/moyenne
-  des candidates de paiement (3), idem respond (3).
-- Élargir `InferNetwork` (hidden 256 → 512, +1 bloc résiduel) → arch v2.1.
-- **Invalide les poids** : ré-enregistrer les démos (2 min) + BC (6 s) +
-  éval seedée. Si pooled DAgger+PPO monte nettement au-dessus de 19–21 %,
-  l'hypothèse représentation est confirmée et on passe en Phase 1.
+Tester l'hypothèse « la représentation est le blocage n°1 » sans tout réécrire.
+
+**Liste exacte des ~24 features ajoutées à `FeatureEncoder` (288 → ~312) :**
+
+*Banque propre (10 features) :*
+1–7. Count par dénomination (1M, 2M, 3M, 4M, 5M, 10M, autre) — normalisé /3
+8–10. Valeurs des 3 plus gros billets propres, triées desc — normalisé /10
+
+*Par adversaire ×3 slots (9 features) :*
+11–13. Valeur du plus gros billet adverse — normalisé /10
+14–16. Nombre de billets adverses ≥ 5M — normalisé /3
+17–19. Nombre de petites coupures adverses (≤ 2M) — normalisé /5
+
+*Contexte de paiement (5 features, actives quand `amountOwed` présent) :*
+20. Overpayment minimal réalisable (greedy subset-sum sur les dénominations
+    de la banque propre) — normalisé par amountOwed
+21. Flag « paiement exact possible depuis la banque » (0/1)
+22. Somme des valeurs des candidates de paiement valides — normalisé /20
+23. Valeur max parmi les candidates de paiement valides — normalisé /10
+24. Valeur min parmi les candidates de paiement valides — normalisé /10
+
+*Modèle :* `InferNetwork` hidden 256 → 512 + 1 bloc résiduel supplémentaire
+(arch v2.1). **Invalide les poids actuels** : ré-enregistrer les démos
+(2 min) + BC (6 s) + éval seedée. Le champion actuel est conservé comme
+baseline v2 pour comparaison appariée.
+
+**Critère de décision :** si le pooled seedé de la lignée DAgger+PPO monte
+nettement au-dessus de ~19–21 % → hypothèse représentation confirmée →
+Phase 1 justifiée. Sinon → le blocage est ailleurs (capacité, search,
+multi-joueurs) et on économise le chantier Phase 1.
 
 ### Phase 1 — Candidate-centric complet (1–2 jours)
 1. `FeatureEncoder` v3 : embeddings d'entités + contexte (section 2.2).

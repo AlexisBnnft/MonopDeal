@@ -197,7 +197,7 @@ export interface GameState {
 
 // ─── AI ──────────────────────────────────────────────────────────────────────
 
-export type AIDifficulty = 'easy' | 'medium' | 'hard';
+export type AIDifficulty = 'easy' | 'medium' | 'hard' | 'expert';
 
 export const BOT_NAMES = ['Alice', 'Bob', 'Charlie', 'Diana'] as const;
 

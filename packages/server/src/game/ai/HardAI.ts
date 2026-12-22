@@ -4,42 +4,37 @@ import { resolve, dirname } from 'path';
 import type { GameState, AnyCard, PendingAction } from '@monopoly-deal/shared';
 import type { AIStrategy, AIAction, AIResponse } from './types.js';
 import { MediumAI } from './MediumAI.js';
-import { PolicyNetwork } from '../../../../ai/src/rl/PolicyNetwork.js';
-import { RLStrategy } from '../../../../ai/src/rl/RLStrategy.js';
-import { PPONetwork } from '../../../../ai/src/rl/PPONetwork.js';
-import { PPOStrategy } from '../../../../ai/src/rl/PPOStrategy.js';
+import { DriverPolicyStrategy } from './DriverPolicyStrategy.js';
+import { loadPolicyNet } from '../../../../ai/src/infer/loadPolicy.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const BEST_MODEL_PATH = resolve(__dirname, '../../../../ai/data/best-model.json');
+// v3 candidate-centric champion (docs/architecture-v3.md), measured on the
+// seeded arena — see packages/ai/data/v3-dagger-stats.json. Committed like
+// the legacy best-model.json so live games can load it at runtime.
+const CHAMPION_PATH = resolve(__dirname, '../../../../ai/data/v3-champion.json');
 
-function tryLoadBestModel(): AIStrategy | null {
+function tryLoadChampion(): AIStrategy | null {
   try {
-    if (!existsSync(BEST_MODEL_PATH)) return null;
-    const raw = JSON.parse(readFileSync(BEST_MODEL_PATH, 'utf-8'));
-    if (!raw.weights) return null;
-
-    if (raw.algorithm === 'ppo') {
-      const net = PPONetwork.fromJSON(raw.weights);
-      console.log(`[HardAI] Loaded PPO model: ${raw.checkpointId} (Elo: ${raw.elo})`);
-      return new PPOStrategy(net);
-    }
-
-    const net = PolicyNetwork.fromJSON(raw.weights);
-    console.log(`[HardAI] Loaded RL model: ${raw.checkpointId} (Elo: ${raw.elo})`);
-    return new RLStrategy(net);
-  } catch {
+    if (!existsSync(CHAMPION_PATH)) return null;
+    const doc = JSON.parse(readFileSync(CHAMPION_PATH, 'utf8'));
+    const net = loadPolicyNet(doc);
+    console.log(`[HardAI] Loaded policy champion v${net.version}: ${doc.checkpointId ?? '?'} (${doc.format ?? 'unknown format'})`);
+    return new DriverPolicyStrategy(net);
+  } catch (e) {
+    console.warn(`[HardAI] champion load failed (${e instanceof Error ? e.message : String(e)}) — falling back to MediumAI`);
     return null;
   }
 }
 
 /**
- * Loads the best trained model if available, otherwise falls back to MediumAI.
+ * Loads the trained policy champion (v3 candidate-centric PPO) if available,
+ * otherwise falls back to MediumAI with a loud log line.
  */
 export class HardAI implements AIStrategy {
   private delegate: AIStrategy;
 
   constructor() {
-    this.delegate = tryLoadBestModel() ?? new MediumAI();
+    this.delegate = tryLoadChampion() ?? new MediumAI();
   }
 
   chooseAction(state: GameState, hand: AnyCard[], myId: string): AIAction | null {

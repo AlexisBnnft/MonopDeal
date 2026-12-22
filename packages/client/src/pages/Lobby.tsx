@@ -7,6 +7,7 @@ const DIFFICULTIES: { value: AIDifficulty; label: string }[] = [
   { value: 'easy', label: 'Facile' },
   { value: 'medium', label: 'Normal' },
   { value: 'hard', label: 'Difficile' },
+  { value: 'expert', label: 'Expert' },
 ];
 
 export function Lobby() {

@@ -2,19 +2,21 @@ import type {
   AnyCard, GameState, PendingAction, PropertyColor,
 } from '@monopoly-deal/shared';
 import type { GameEngine } from '../GameEngine.js';
-import { encodeState } from '../../../../ai/src/features/FeatureEncoder.js';
 import { DecisionDriver } from './decisions/DecisionDriver.js';
 import { payablePool } from './decisions/contexts.js';
 import {
   IDX_ENTER_REARRANGE, MAX_ACTIONS,
-  type DecisionInfo, type DecisionPoint,
+  type DecisionPoint,
 } from './decisions/types.js';
+import { encodeForPolicy, argmaxPolicy, type PolicyNet } from '../../../../ai/src/infer/loadPolicy.js';
 import type { AIStrategy, AIAction, AIResponse, PlayCardOpts } from './types.js';
 
 // ─── DriverPolicyStrategy (spec section 7) ─────────────────────────────────
-// Adapts DecisionDriver + FeatureEncoder to the existing AIStrategy interface
-// with an injected policy function. No network/inference code is imported
-// here — the caller wires the policy (e.g. InferNetwork argmax) in.
+// Adapts DecisionDriver + a policy net (v2 flat or v3 candidate-centric, see
+// docs/architecture-v3.md) to the existing AIStrategy interface. The net is
+// loaded via loadPolicyNet (packages/ai/src/infer/loadPolicy.ts) and driven
+// through encodeForPolicy/argmaxPolicy, so live play shares the exact same
+// observation encoder and forward math as training and the arena.
 //
 // AIStrategy methods receive only GameState snapshots (BotClient applies the
 // returned actions to the real engine over the socket), so this class runs
@@ -27,8 +29,6 @@ import type { AIStrategy, AIAction, AIResponse, PlayCardOpts } from './types.js'
 // Limitation: AIAction has no rearrange variant (BotClient never emits
 // game:rearrange), so index 31 (enter rearrange) is masked out here.
 // Rearrange remains available to engine-backed driver users (worker, smoke).
-
-export type PolicyFn = (obs: Float32Array, mask: boolean[]) => number;
 
 const MAX_POLICY_STEPS = 64;
 
@@ -86,16 +86,6 @@ class RecordingEngine {
   }
 }
 
-function decisionInfoOf(dp: DecisionPoint): DecisionInfo {
-  return {
-    kind: dp.kind,
-    activeCardId: dp.activeCardId,
-    amountOwed: dp.amountOwed,
-    amountPaidSoFar: dp.amountPaidSoFar,
-    paramChainDepth: dp.paramChainDepth,
-  };
-}
-
 function isPaymentType(pa: PendingAction): boolean {
   return pa.type === 'rent' || pa.type === 'debt_collector' || pa.type === 'its_my_birthday';
 }
@@ -104,7 +94,7 @@ export class DriverPolicyStrategy implements AIStrategy {
   private lastState: GameState | null = null;
   private lastMyId: string | null = null;
 
-  constructor(private policy: PolicyFn) {}
+  constructor(private net: PolicyNet) {}
 
   chooseAction(state: GameState, hand: AnyCard[], myId: string): AIAction | null {
     this.lastState = state;
@@ -214,8 +204,12 @@ export class DriverPolicyStrategy implements AIStrategy {
       if (mask[i]) { firstValid = i; break; }
     }
     if (firstValid < 0) return -1;
-    const obs = encodeState(state, hand, myId, decisionInfoOf(dp));
-    const idx = this.policy(obs, mask);
+    const input = encodeForPolicy(this.net, state, hand, myId, dp);
+    // Apply the caller's mask override (e.g. rearrange masked out in
+    // chooseAction) — encodeForPolicy copies dp.mask, so override it here.
+    if (input.version === 3) input.obs.mask = mask;
+    else input.mask = mask;
+    const idx = argmaxPolicy(this.net, input);
     if (Number.isInteger(idx) && idx >= 0 && idx < MAX_ACTIONS && mask[idx]) return idx;
     return firstValid;
   }

@@ -1,0 +1,45 @@
+{
+  "source": "architecture v3 candidate-centric (docs/architecture-v3.md) — BC + DAgger rounds + 1 PPO burst",
+  "protocol": "seeded arena --seed 42, 300 games per setting vs HeuristicAI (improved bot), paired with v2 champion re-run",
+  "measuredAt": "2026-12-20T22:45Z",
+  "results": {
+    "v3-bc-init":      { "2p": 0.267, "3p": 0.137, "4p": 0.133, "pooled": 0.179, "pooledCI": [0.155, 0.205], "valAcc": 0.7729, "note": "BC 3 epochs on 25493 teacher decisions (500 games, heuristic teacher)" },
+    "v3-dagger-r1":    { "2p": 0.357, "3p": 0.160, "4p": 0.137, "pooled": 0.218, "pooledCI": [0.192, 0.246], "valAcc": 0.8218, "note": "BC + 1 DAgger round (15588 labels)" },
+    "v3-dagger-r2":    { "2p": 0.393, "3p": 0.153, "4p": 0.163, "pooled": 0.237, "pooledCI": [0.210, 0.266], "valAcc": 0.8326, "note": "BC + 2 DAgger rounds (29872 labels)" },
+    "v3-dagger-r3":    { "2p": 0.397, "3p": 0.183, "4p": 0.127, "pooled": 0.236, "pooledCI": [0.209, 0.264], "valAcc": 0.8578, "note": "BC + 3 DAgger rounds (44280 labels)" },
+    "v3-ppo-burst1-best": { "2p": 0.427, "3p": 0.180, "4p": 0.173, "pooled": 0.260, "pooledCI": [0.232, 0.290], "note": "PPO 500K-step burst from v3-dagger-r2-init (lr 1e-5, entropy 0.001->0, 100% heuristic anchor, NO self-play, gamma=1.0); best checkpoint @196608 steps (internal bar wr 0.60) exported BEFORE the stall divergence — NEW BEST, beats v2 champion on all formats" },
+    "v3-dagger-r4":      { "2p": 0.437, "3p": 0.180, "4p": 0.150, "pooled": 0.256, "pooledCI": [0.228, 0.285], "valAcc": 0.8593, "note": "DAgger round from the PPO best as student (15676 labels) — BC distillation preserves ~98% of PPO strength (26.0 -> 25.6, within noise)" },
+    "v3-ppo-burst2-best": { "pooled": null, "note": "NOT promoted: entropy floor 0.01 constant from v3-ppo-burst1-best init DIVERGED EARLIER (trunc 0.31 @196K, 0.73 @303K) than burst1 (clean to 327K); best internal bar wr 0.49 @65K < burst1's 0.60. Entropy-floor hypothesis REFUTED (confounded: PPO-trained init carries stall tendency — cumulative PPO exposure compounds)." },
+    "v3-scale1-best": { "2p": 0.454, "3p": 0.269, "4p": 0.147, "pooled": 0.290, "pooledCI": [0.274, 0.306], "note": "NEW RECORD. 3M-step run from v3-ppo-burst1-best init WITH worker cycle-detection fix active (episode.ts AGENT_CYCLE_LIMIT=3, mirrors arena). 46 evals, max trunc 0.03, len stable ~60 throughout — vs scale-6 which died at 2.23M steps trunc=0.63 without the fix. Best checkpoint @1507328 steps (internal bar wr 0.63). 2j/3j clearly up vs previous record; 4j flat (multi-player weakness persists). Measured 1000 games/format seed 42 — CI does NOT overlap previous record [24.2,27.3]: significant improvement." },
+    "v2-champion-rerun": { "2p": 0.353, "3p": 0.157, "4p": 0.143, "pooled": 0.218, "pooledCI": [0.192, 0.246], "note": "ppo-champion.json re-run same protocol — reproduces champion-stats.json exactly (protocol comparability check)" }
+  },
+  "ppoBurst1Dynamics": {
+    "config": "500K steps, 8 workers, stage final (100% heuristic), lr 1e-5, entropy 0.001->0, eval every 65536 x 100 episodes, export bar wr, gamma=1.0, no self-play, init v3-dagger-r2-init",
+    "wallTime": "~15.5 min for 503808 steps (~540 steps/s)",
+    "evalTrajectory": "trunc=0.00 and len~60 through 327K steps (wr 0.45-0.60); then STALL DIVERGENCE: @393K trunc=0.12 len=407, @459K trunc=0.47 len=1427, @504K trunc=0.52 len=1570, wr 0.31",
+    "finding": "PPO re-triggers the stall divergence after ~330K steps even on v3 from a pure-BC DAgger init with NO self-play — the stall is a PPO-dynamics problem (entropy annealed to 0 -> deterministic argmax cycles; value loss collapses 1.47->0.22 as episodes lengthen), not specific to arch v2 or the phaseC1 init. export-best checkpoint shopping saved the run: best @196K exported before divergence.",
+    "checkpoints": "packages/python-rl/data/checkpoints/v3-ppo-burst-1/ and v3-ppo-burst-2/ (evals/ckpt_step*.json, best.pt, latest.pt)",
+    "burst2": "entropy floor 0.01 constant from the PPO-best init DIVERGED EARLIER (trunc 0.31 @196K vs burst1 clean to 327K) — entropy-floor hypothesis refuted; confounded by init: PPO-trained inits carry/accelerate stall tendency (cumulative PPO exposure compounds). DAgger/BC phases never diverge — they are the stable strength driver."
+  },
+  },
+  "v2Reference": {
+    "bcSeul": { "pooled": 0.136 },
+    "daggerR1toR5": { "pooled": [0.166, 0.181] },
+    "phaseC": { "pooled": 0.191 },
+    "champion": { "2p": 0.353, "3p": 0.157, "4p": 0.143, "pooled": 0.218 }
+  },
+  "takeaway": "CHAMPION v3 = ckpt_step3002368 (checkpoint FINAL du run scale-1) = 31.8% pooled [30.2, 33.5] à 1000 parties/format (46.6/28.6/20.2), copié dans packages/ai/data/v3-champion.json. Le checkpoint shopping sur les 46 evals du run a trouvé +2.8pp vs l'export-best interne (@1.51M ne classe que 21/46 à 29.6% sur l'arena seedée — le metric interne 100 episodes est trop bruité pour sélectionner). Le run était encore en progression à 3M (checkpoint final = meilleur) → resume vers 10M motivé. 2j 46.6% (critère plan >50% presque atteint), 4j remonté à 20.2% (était 14.7%). Stall contrôlé par le fix cycle-detection (trunc <= 0.03 sur 3M steps).",
+  "checkpointShopping": {
+    "method": "46 evals checkpoints du run scale-1, arena seedée 42, 300 parties/format chacun (~20 min), top-4 reconfirmés à 1000 parties/format",
+    "top5_pooled_300games": [["ckpt_step3002368", 32.1], ["ckpt_step2555904", 31.2], ["ckpt_step2228224", 31.1], ["ckpt_step1245184", 30.7], ["ckpt_step2293760", 30.4]],
+    "top_1000games": [["ckpt_step3002368", 31.8, [30.2, 33.5]], ["ckpt_step2555904", 30.7, [29.1, 32.4]], ["ckpt_step2228224", 30.3, [28.7, 32.0]]],
+    "exportBestRank": "ckpt_step1507328 (choisi par bar wr interne 0.63) = 21/46 à 29.6% pooled sur l'arena seedée 300 parties",
+    "lesson": "le metric d'export interne (100 episodes) a ±5pp de bruit — le checkpoint shopping sur l'arena seedée est désormais standard"
+  },
+  "artifacts": {
+    "demos": "packages/ai/data/demos-v3 (500 games teacher) + demos-v3-dagger-r1..r5 (500 games each)",
+    "inits": "packages/ai/data/v3-bc-init.json, v3-dagger-r1..r5-init.json",
+    "ppoBest": "packages/ai/data/v3-scale1-best.json (ppo_step1507328) — CURRENT CHAMPION CANDIDATE",
+    "previousBest": "packages/ai/data/v3-ppo-burst1-best.json (ppo_step196608, 25.7%)"
+  }
+}

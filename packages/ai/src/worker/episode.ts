@@ -91,6 +91,13 @@ const STUCK_LIMIT = 8;         // consecutive no-progress iterations before forc
  *  mask) seen 3 times means the policy is looping. */
 const AGENT_CYCLE_LIMIT = 3;
 
+/** Types de pendingAction qui se résolvent par un paiement des cibles vers
+ *  la source (utilisé par le reward de collecte de loyer). */
+const PAYMENT_TYPES = ['rent', 'debt_collector', 'its_my_birthday'];
+function isPaymentType(pa: PendingAction): boolean {
+  return PAYMENT_TYPES.includes(pa.type);
+}
+
 /** mulberry32 — same PRNG as scripts/decisions-smoke.ts. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -165,6 +172,14 @@ export class Episode {
   private truncated = false;
   private lastContext = 'none';
   private closed = false;
+  // Rent collection reward tracking (reward fix : payer à la collecte réelle,
+  // plus au play-time). Référence du pendingAction courant sourcé par l'agent,
+  // banque de l'agent au début du pending, et montant de base (sans DTR).
+  // L'identité d'objet fonctionne car GameEngine.getState() retourne la même
+  // référence de pendingAction tant qu'il persiste.
+  private pendingRentRef: PendingAction | null = null;
+  private pendingRentBankBefore = 0;
+  private pendingRentBase = 0;
 
   constructor(config: ResetConfig) {
     if (!Number.isInteger(config.playerCount) || config.playerCount < 2 || config.playerCount > 4) {
@@ -263,6 +278,15 @@ export class Episode {
 
   // ─── Episode loop ───────────────────────────────────────────────────────
 
+  /** Valeur totale de la banque d'un joueur (somme des valeurs des cartes). */
+  private bankTotalOf(playerId: string): number {
+    const p = this.engine.getState().players.find(pl => pl.id === playerId);
+    if (!p) return 0;
+    let total = 0;
+    for (const c of p.bank) total += c.value;
+    return total;
+  }
+
   private runUntilAgentDecision(): void {
     let stuck = 0;
     let lastSig = '';
@@ -274,6 +298,25 @@ export class Episode {
         return;
       }
       this.iterations++;
+
+      // Reward fix : payer les loyers à la COLLECTE réelle. On suit le
+      // pendingAction de paiement sourcé par l'agent (rent / debt_collector /
+      // its_my_birthday) : snapshot de la banque au début, et à la résolution
+      // (pending disparu ou remplacé) on paie proportionnel au delta banque.
+      // Pendant un pending adverse, la banque de l'agent ne peut varier que
+      // par les paiements des cibles — le delta est donc la collecte réelle.
+      const paTrack = state.pendingAction;
+      if (paTrack && isPaymentType(paTrack) && paTrack.sourcePlayerId === AGENT_ID) {
+        if (this.pendingRentRef !== paTrack) {
+          this.pendingRentRef = paTrack;
+          this.pendingRentBankBefore = this.bankTotalOf(AGENT_ID);
+          this.pendingRentBase = paTrack.baseAmount ?? paTrack.amount ?? 0;
+        }
+      } else if (this.pendingRentRef) {
+        const collected = this.bankTotalOf(AGENT_ID) - this.pendingRentBankBefore;
+        this.tracker.rentCollection(collected, this.pendingRentBase);
+        this.pendingRentRef = null;
+      }
 
       // Agent decision point? Stop and hand control to the caller.
       const dp = this.agentDriver.current();

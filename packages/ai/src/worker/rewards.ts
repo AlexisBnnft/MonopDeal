@@ -195,8 +195,6 @@ export class RewardTracker {
         for (const c of me.bank) afterBankIds.add(c.id);
       }
 
-      let rentPlayed = false;
-      let dtrPlayed = false;
       for (const id of before.handIds) {
         if (afterHandIds.has(id)) continue;
         const card = before.handCards.get(id);
@@ -209,16 +207,17 @@ export class RewardTracker {
           continue;
         }
         if (discardIds.has(id)) {                         // played from hand
-          if (card.type === 'rent') {
-            this.acc += REWARD.rentCollected;
-            rentPlayed = true;
-          } else if (card.type === 'action') {
-            if (card.actionType === 'double_the_rent') dtrPlayed = true;
-            else if (card.actionType !== 'just_say_no') this.acc += REWARD.actionPlayed;
+          // NOTE : les loyers (rent) et les combos DTR ne sont PLUS récompensés
+          // au play-time. Le bonus est payé à la COLLECTE réelle (voir
+          // rentCollection ci-dessous, hooké dans episode.ts à la résolution du
+          // pendingAction) — sinon la policy est payée pour jouer un loyer qui
+          // n'encaisse rien (ex. loyer tour 1 contre des banques vides).
+          if (card.type === 'action' && card.actionType !== 'just_say_no'
+            && card.actionType !== 'double_the_rent') {
+            this.acc += REWARD.actionPlayed;
           }
         }
       }
-      if (rentPlayed && dtrPlayed) this.acc += REWARD.dtrCombo;
     }
 
     // JSN block: rejecting a pending action that targets the agent.
@@ -271,5 +270,28 @@ export class RewardTracker {
   truncation(): number {
     this.acc += REWARD.truncated;
     return REWARD.truncated;
+  }
+
+  /**
+   * Rent collection reward — paid on ACTUAL collection, not at play time.
+   * Hooké dans episode.ts à la résolution d'un pendingAction de paiement
+   * sourcé par l'agent (rent / debt_collector / its_my_birthday).
+   *
+   * @param collected  valeur gagnée par la banque de l'agent à la résolution
+   *                   (delta de bank total, toutes cibles confondues)
+   * @param baseAmount montant de base du pending (SANS Double the Rent) ;
+   *                   le ratio collected/baseAmount monte jusqu'à 2 quand un
+   *                   DTR double le loyer et est entièrement encaissé
+   *
+   * Le ratio est plafonné à 2 : un overpayment (les cibles paient plus que
+   * dû) n'est pas récompensé au-delà — c'est un cadeau, pas du skill.
+   * Un loyer qui n'encaisse rien (cibles sans argent) paie 0.
+   */
+  rentCollection(collected: number, baseAmount: number): number {
+    if (collected <= 0 || baseAmount <= 0) return 0;
+    const ratio = Math.min(collected / baseAmount, 2);
+    const r = REWARD.rentCollected * ratio;
+    this.acc += r;
+    return r;
   }
 }

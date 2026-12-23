@@ -6,7 +6,7 @@ export function useSocket() {
   const {
     setConnected, setRooms, setCurrentRoom,
     setGameState, setHand, addNotification, setError,
-    addChatMessage, addFloatingReaction, removeFloatingReaction,
+    addChatMessage, showEmote,
   } = useStore();
 
   useEffect(() => {
@@ -50,9 +50,7 @@ export function useSocket() {
     socket.on('error', (msg) => setError(msg));
 
     socket.on('chat:message', (msg) => addChatMessage(msg));
-    socket.on('chat:reaction', (reaction) => {
-      addFloatingReaction(reaction);
-    });
+    socket.on('chat:emote', (emote) => showEmote(emote));
 
     return () => {
       socket.removeAllListeners();

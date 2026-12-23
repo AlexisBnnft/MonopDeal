@@ -1,12 +1,14 @@
 import { create } from 'zustand';
-import { PROPERTY_COLORS, type RoomInfo, type GameState, type AnyCard, type ChatMessage, type ReactionEvent } from '@monopoly-deal/shared';
+import { PROPERTY_COLORS, type RoomInfo, type GameState, type AnyCard, type ChatMessage, type EmoteEvent } from '@monopoly-deal/shared';
 
 export type HandSort = 'manual' | 'type' | 'color' | 'value';
 
-interface FloatingReaction extends ReactionEvent {
-  id: string;
-  x: number; // random horizontal position (%)
+interface ActiveEmote extends EmoteEvent {
+  key: number;
 }
+
+const EMOTE_DURATION_MS = 3000;
+let emoteCounter = 0;
 
 interface Store {
   playerName: string;
@@ -44,9 +46,9 @@ interface Store {
 
   chatMessages: ChatMessage[];
   addChatMessage: (msg: ChatMessage) => void;
-  floatingReactions: FloatingReaction[];
-  addFloatingReaction: (reaction: ReactionEvent) => void;
-  removeFloatingReaction: (id: string) => void;
+  /** Emotes on screen: one per player, a new one replaces the previous. */
+  emotes: ActiveEmote[];
+  showEmote: (emote: EmoteEvent) => void;
 
   errorMsg: string | null;
   setError: (msg: string | null) => void;
@@ -157,17 +159,12 @@ export const useStore = create<Store>((set) => ({
   addChatMessage: (msg) => set((s) => ({
     chatMessages: [...s.chatMessages.slice(-49), msg],
   })),
-  floatingReactions: [],
-  addFloatingReaction: (reaction) => set((s) => ({
-    floatingReactions: [...s.floatingReactions.slice(-9), {
-      ...reaction,
-      id: `${Date.now()}-${Math.random()}`,
-      x: 15 + Math.random() * 70,
-    }],
-  })),
-  removeFloatingReaction: (id) => set((s) => ({
-    floatingReactions: s.floatingReactions.filter(r => r.id !== id),
-  })),
+  emotes: [],
+  showEmote: (emote) => {
+    const key = ++emoteCounter;
+    set((s) => ({ emotes: [...s.emotes.filter(e => e.playerId !== emote.playerId), { ...emote, key }] }));
+    setTimeout(() => set((s) => ({ emotes: s.emotes.filter(e => e.key !== key) })), EMOTE_DURATION_MS);
+  },
 
   errorMsg: null,
   setError: (msg) => {

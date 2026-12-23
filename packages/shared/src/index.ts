@@ -222,13 +222,33 @@ export interface ChatMessage {
   timestamp: number;
 }
 
-export interface ReactionEvent {
-  playerName: string;
-  playerId: string;
+export interface Emote {
+  id: string;
   emoji: string;
+  /** Phrase affichée à côté de l'emoji (absente pour les emojis seuls). */
+  text?: string;
 }
 
-export const REACTION_EMOJIS = ['😂', '💀', '🔥', '😤', '🤡', '👑', '💰', '😈', '🥲', '🫡', '💩', '🎉'] as const;
+export const EMOTES: Emote[] = [
+  ...['😂', '💀', '🔥', '😤', '🤡', '👑', '💰', '😈', '🥲', '🫡', '💩', '🎉'].map((emoji) => ({ id: emoji, emoji })),
+  { id: 'merci', emoji: '💸', text: 'Merci pour le loyer' },
+  { id: 'voleur', emoji: '🚨', text: 'Au voleur\u00a0!' },
+  { id: 'rancune', emoji: '👀', text: "Je m'en souviendrai" },
+  { id: 'meme-pas-mal', emoji: '😎', text: 'Même pas mal' },
+  { id: 'pitie', emoji: '🙏', text: 'Pitié, pas moi' },
+  { id: 'plus-un-rond', emoji: '📉', text: "J'ai plus un rond" },
+  { id: 'bien-joue', emoji: '👏', text: 'Bien joué' },
+  { id: 'alors', emoji: '⏳', text: 'On joue ou on dort\u00a0?' },
+];
+
+/** Délai minimum entre deux emotes d'un même joueur. */
+export const EMOTE_COOLDOWN_MS = 1000;
+
+export interface EmoteEvent {
+  playerName: string;
+  playerId: string;
+  emoteId: string;
+}
 
 export interface ClientEvents {
   'room:create': (data: { playerName: string; roomName: string }) => void;
@@ -253,7 +273,7 @@ export interface ClientEvents {
   'game:rearrange': (data: { cardId: string; toColor: PropertyColor }) => void;
   'rooms:list': () => void;
   'chat:message': (data: { text: string }) => void;
-  'chat:reaction': (data: { emoji: string }) => void;
+  'chat:emote': (data: { emoteId: string }) => void;
   'room:create-ai': (data: {
     playerName: string;
     roomName: string;
@@ -279,5 +299,5 @@ export interface ServerEvents {
   'game:notification': (msg: string) => void;
   'error': (message: string) => void;
   'chat:message': (msg: ChatMessage) => void;
-  'chat:reaction': (reaction: ReactionEvent) => void;
+  'chat:emote': (emote: EmoteEvent) => void;
 }

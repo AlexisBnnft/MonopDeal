@@ -263,7 +263,7 @@ input:focus { border-color: var(--mono-red); }
   flex-shrink: 0;
   width: 10em;
   height: 14em;
-  padding: 0.42em;
+  padding: 0.25em;
   background: #fff;
   border-radius: 0.75em;
   box-shadow: 0 0.1em 0.3em rgba(0, 0, 0, 0.35), 0 0.5em 1em rgba(0, 0, 0, 0.18);
@@ -283,48 +283,28 @@ input:focus { border-color: var(--mono-red); }
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 0.45em;
+  border-radius: 0.55em;
   overflow: hidden;
   background: var(--cream);
 }
 
-/* Colored left spine — always visible even when cards overlap in hand/set/bank.
-   Allows identifying each card by its color from the exposed left edge. */
-.mcard::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 0.35em;
-  background: var(--card-accent, transparent);
-  border-radius: 0.75em 0 0 0.75em;
-  z-index: 3;
-  pointer-events: none;
-}
-.mcard-rotated::before {
-  left: auto;
-  right: 0;
-  border-radius: 0 0.75em 0.75em 0;
-}
-
+/* Bank value: same corner, same shape on every card. */
 .mcard-value {
-  position: absolute;
-  z-index: 2;
+  flex-shrink: 0;
+  align-self: flex-start;
   display: grid;
   place-items: center;
-  width: 2.2em;
-  height: 2.2em;
-  border-radius: 50%;
-  background: #fff;
-  border: 0.14em solid var(--ink);
-  font-size: 0.72em;
+  min-width: 1.75em;
+  height: 1.55em;
+  padding: 0 0.2em;
+  border-radius: 0.35em;
+  background: var(--ink);
+  color: #fff;
+  font-size: 1.3em;
   font-weight: 900;
-  letter-spacing: -0.02em;
-  color: var(--ink);
+  letter-spacing: -0.03em;
+  box-shadow: 0 0 0 0.08em rgba(255, 255, 255, 0.55);
 }
-.mcard-value-tl { top: 0.25em; left: 0.45em; }
-.mcard-value-br { bottom: 0.25em; right: 0.45em; transform: rotate(180deg); }
 
 /* Empty slot shaped like a card */
 .card-slot {
@@ -344,287 +324,106 @@ input:focus { border-color: var(--mono-red); }
 .card-slot-sm, .card-slot-xs { line-height: 1.1; }
 .card-slot-sm { font-weight: 700; }
 
-/* ─── Money ─────────────────────────────────────────────────────────────── */
+/* ─── Card faces ────────────────────────────────────────────────────────────
+   --c is the card color, --on-c the ink readable on it. The colored part always
+   reaches the left edge and the top 3em: that is what shows in a fan or a set. */
 
-.money-face {
+.face {
   position: absolute;
   inset: 0;
-  background-color: var(--tint);
-  background-image:
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.22) 0 0.12em, transparent 0.12em 0.5em);
-}
-.money-face::before {
-  content: '';
-  position: absolute;
-  inset: 0.55em;
-  border: 0.14em solid rgba(0, 0, 0, 0.28);
-  border-radius: 0.4em;
-}
-.money-oval {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 7.2em;
-  height: 5.4em;
-  border-radius: 50%;
-  background: #fff;
-  border: 0.2em solid rgba(0, 0, 0, 0.6);
-  box-shadow: inset 0 0 0 0.35em var(--tint), inset 0 0 0 0.5em rgba(0, 0, 0, 0.25);
-  display: grid;
-  place-items: center;
-}
-.money-amount {
-  font-family: var(--font-display);
-  font-size: 2.2em;
-  color: var(--ink);
-  letter-spacing: -0.03em;
-}
-
-/* ─── Property ──────────────────────────────────────────────────────────── */
-
-.prop-face { position: absolute; inset: 0; display: flex; flex-direction: column; background: #fff; }
-.prop-band {
-  height: 3.4em;
-  flex-shrink: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25em;
-  padding: 0 0.45em 0 2.6em;
-  text-align: center;
-  border-bottom: 0.12em solid rgba(0, 0, 0, 0.35);
-}
-.prop-name {
-  flex: 1;
-  min-width: 0;
-  hyphens: auto;
-  overflow-wrap: anywhere;
-  font-size: 0.74em;
-  font-weight: 900;
-  text-transform: uppercase;
-  line-height: 1.02;
-  letter-spacing: 0.01em;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-.prop-glyph { width: 1.3em; height: 1.3em; flex-shrink: 0; }
-
-.rent-table { flex: 1; display: flex; flex-direction: column; padding: 0.45em 0.7em 0.4em; gap: 0.2em; }
-.rent-head {
-  font-size: 0.62em;
-  font-weight: 900;
-  letter-spacing: 0.18em;
-  text-align: center;
-  color: #555;
-  margin-bottom: 0.15em;
-}
-.rent-row { display: flex; align-items: center; gap: 0.35em; }
-.rent-count {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 1.45em;
-  height: 1.9em;
-  border-radius: 0.2em;
+  flex-direction: column;
+  padding: 0.35em;
+  gap: 0.35em;
   background: var(--c);
-  border: 0.1em solid rgba(0, 0, 0, 0.5);
-  box-shadow: 0.18em -0.18em 0 -0.04em #fff, 0.18em -0.18em 0 0.04em rgba(0, 0, 0, 0.45);
-  font-size: 0.7em;
-  font-weight: 900;
-  color: #fff;
-  text-shadow: 0 0 0.2em rgba(0, 0, 0, 0.8);
+  color: var(--on-c, #fff);
 }
-.rent-dots { flex: 1; border-bottom: 0.12em dotted #999; transform: translateY(-0.2em); }
-.rent-amount { font-size: 0.82em; font-weight: 900; min-width: 2em; text-align: right; }
-.rent-row-full .rent-amount { color: var(--mono-red); }
-.rent-foot {
-  margin-top: auto;
-  font-size: 0.5em;
-  font-weight: 700;
-  text-transform: uppercase;
-  text-align: center;
-  color: #777;
-  letter-spacing: 0.06em;
-}
+.face-head { display: flex; gap: 0.4em; height: 2.65em; flex-shrink: 0; }
+.face-panel { background: #fff; color: var(--ink); border-radius: 0.4em; }
 
-.rent-table-compact {
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.25em 0.45em;
-  padding: 0.35em 0.4em;
-}
-.rent-table-compact .rent-row { gap: 0.2em; }
-.rent-table-compact .rent-count { width: 1.15em; height: 1.5em; font-size: 0.6em; }
-.rent-table-compact .rent-amount { min-width: 0; font-size: 0.72em; }
-
-/* ─── Property wildcards ────────────────────────────────────────────────── */
-
-.wild-face { position: absolute; inset: 0; }
-
-.wild-duo { display: flex; flex-direction: column; background: #fff; }
-.wild-half { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.wild-half-flipped { transform: rotate(180deg); }
-.wild-band {
-  height: 3.7em;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 0.5em 0 3.2em;
-  font-size: 0.78em;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  border-bottom: 0.15em solid rgba(0, 0, 0, 0.35);
-}
-.wild-mid {
-  flex-shrink: 0;
-  padding: 0.25em 0;
-  text-align: center;
-  font-size: 0.56em;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  background: var(--ink);
-  color: #fff;
-}
-
-.wild-all {
-  background: var(--rainbow);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6em;
-  padding: 0.7em;
-}
-.wild-all-plate {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.1em;
-  width: 100%;
-  padding: 0.7em 0.3em;
-  border-radius: 0.5em;
-  background: #fff;
-  border: 0.16em solid var(--ink);
-  box-shadow: 0 0.2em 0.5em rgba(0, 0, 0, 0.3);
-}
-.wild-kicker { font-size: 0.6em; font-weight: 900; letter-spacing: 0.25em; color: var(--mono-red); }
-.wild-all-title { font-family: var(--font-display); font-size: 1em; letter-spacing: 0.02em; }
-.wild-all-sub { font-size: 0.6em; font-weight: 700; color: #555; text-transform: uppercase; }
-.wild-all-desc {
-  font-size: 0.55em;
-  font-weight: 700;
-  line-height: 1.2;
-  text-align: center;
-  background: rgba(255, 255, 255, 0.9);
-  padding: 0.4em 0.5em;
-  border-radius: 0.4em;
-}
-
-/* ─── Action & rent ─────────────────────────────────────────────────────── */
-
-.action-face {
+/* Money */
+.money-face { color: var(--ink); }
+.money-amount {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle at 50% 38%, #fff 0 40%, transparent 70%),
-    linear-gradient(180deg, #fffdf7, var(--cream-2));
-}
-.action-disc {
-  position: absolute;
-  top: 1.25em;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 7.9em;
-  height: 7.9em;
-  border-radius: 50%;
-  border: 0.28em solid #fff;
-  box-shadow: 0 0 0 0.14em var(--ink), 0 0.3em 0.6em rgba(0, 0, 0, 0.25);
-}
-.action-disc-inner {
-  position: absolute;
-  inset: 0.32em;
-  border-radius: 50%;
-  border: 0.1em dashed rgba(255, 255, 255, 0.65);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.15em;
-  padding: 0.4em;
-  text-align: center;
-  color: #fff;
-}
-.action-kicker { font-size: 0.48em; font-weight: 900; letter-spacing: 0.16em; opacity: 0.9; }
-.action-title {
-  font-size: 0.86em;
-  font-weight: 900;
-  text-transform: uppercase;
-  line-height: 1;
-  text-shadow: 0 0.08em 0.15em rgba(0, 0, 0, 0.35);
-}
-.action-icon { width: 2.3em; height: 2.1em; color: #fff; filter: drop-shadow(0 0.1em 0.1em rgba(0, 0, 0, 0.3)); }
-.action-desc {
-  position: absolute;
-  left: 0.55em;
-  right: 0.55em;
-  bottom: 0.45em;
-  font-size: 0.56em;
-  line-height: 1.18;
-  text-align: center;
-  color: #333;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-}
-
-.rent-disc { overflow: hidden; }
-.rent-core {
-  position: absolute;
-  inset: 2.05em;
-  border-radius: 50%;
-  background: #fff;
-  border: 0.14em solid var(--ink);
-  display: grid;
-  place-items: center;
   font-family: var(--font-display);
-  font-size: 0.9em;
-  color: var(--ink);
+  font-size: 4.6em;
+  letter-spacing: -0.06em;
 }
-.rent-face .rent-core { font-size: 0.62em; inset: 2.6em; }
+.money-amount small { font-size: 0.5em; margin: 0.55em 0 0 0.08em; }
 
-/* ─── Card back ─────────────────────────────────────────────────────────── */
-
-.mcard-back .mcard-face {
-  background-color: var(--mono-red);
-  background-image:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 0.35em, transparent 0.35em 0.9em);
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 0 0 0.3em var(--mono-red-dark);
-}
-.back-logo {
+/* Property */
+.prop-name { flex: 1; min-width: 0; font-size: 1.32em; font-weight: 900; line-height: 0.95; letter-spacing: -0.01em; }
+.prop-name small { display: block; font-size: 0.62em; font-weight: 700; line-height: 1.15; opacity: 0.9; letter-spacing: 0; }
+.prop-name-long { font-size: 1.06em; }
+.rent-steps { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; padding: 0.35em 0.4em; }
+.rent-step { display: flex; align-items: center; gap: 0.4em; }
+.rent-step-count { width: 1em; text-align: center; font-size: 1.15em; font-weight: 800; color: #6a6a66; }
+.rent-step-bar {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  transform: rotate(-30deg);
-  font-family: var(--font-display);
-  line-height: 1;
+  justify-content: flex-end;
+  gap: 0.35em;
+  height: 1.35em;
+  padding: 0 0.35em;
+  border-radius: 0.3em;
+  background: color-mix(in srgb, var(--c) 24%, #fff);
+  font-size: 1.4em;
+  font-weight: 900;
 }
-.back-logo-top {
-  font-size: 1.15em;
-  color: #fff;
-  padding: 0.18em 0.35em;
-  border: 0.12em solid #fff;
-  background: var(--mono-red-dark);
+.rent-step-bar em { font-size: 0.55em; font-style: normal; letter-spacing: 0.06em; margin-right: auto; }
+.rent-step-full .rent-step-bar { background: var(--c); color: var(--on-c); }
+.rent-step-full .rent-step-count { color: var(--ink); }
+
+/* Wildcards */
+.wild-duo { padding: 0; gap: 0; }
+.wild-half { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 0.35em; background: var(--c); color: var(--on-c); }
+.wild-half-flipped { transform: rotate(180deg); }
+.wild-rents { display: flex; gap: 0.2em; }
+.wild-rents span { flex: 1; padding: 0.15em 0; border-radius: 0.25em; background: #fff; color: var(--ink); text-align: center; font-size: 1.3em; font-weight: 900; }
+.wild-all { background: var(--rainbow); justify-content: space-between; }
+.wild-all-panel { display: flex; flex-direction: column; align-items: center; gap: 0.2em; padding: 0.7em 0.3em; text-align: center; }
+.wild-all-panel strong { font-family: var(--font-display); font-weight: 400; font-size: 2em; line-height: 1; }
+.wild-all-panel span { font-size: 1.05em; font-weight: 800; }
+
+/* Actions */
+.action-title { flex: 1; min-width: 0; font-size: 1.12em; font-weight: 900; line-height: 1; }
+.action-hero { flex: 1; min-height: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 3.7em; line-height: 1; letter-spacing: -0.05em; }
+.action-hero svg { width: 1.45em; height: 1.45em; }
+.action-effect { display: grid; place-items: center; min-height: 3.3em; padding: 0.25em 0.3em; text-align: center; font-size: 1.05em; font-weight: 800; line-height: 1.05; }
+
+/* Rent */
+.rent-face { background: var(--ink); }
+.rent-face .mcard-value { background: #fff; color: var(--ink); }
+.rent-title { font-family: var(--font-display); font-size: 1.45em; line-height: 1.3; letter-spacing: -0.03em; }
+.rent-block { box-shadow: inset 0 0 0 0.08em rgba(255, 255, 255, 0.4); flex: 1; display: grid; place-items: center; border-radius: 0.3em; font-size: 1.4em; font-weight: 900; text-align: center; line-height: 1; }
+.rent-block-all span { padding: 0.35em 0.4em; border-radius: 0.3em; background: #fff; color: var(--ink); font-size: 0.85em; }
+.rent-face .action-effect { min-height: 2.4em; }
+
+/* Small cards (table, bank): drop the fine print, enlarge what is left. */
+:is(.mcard-xs, .mcard-sm) :is(.prop-name small, .rent-step-bar em) { display: none; }
+:is(.mcard-xs, .mcard-sm) .prop-name { font-size: 1.4em; }
+:is(.mcard-xs, .mcard-sm) .prop-name-long { font-size: 1.02em; }
+:is(.mcard-xs, .mcard-sm) .action-title { font-size: 1.25em; }
+.mcard-xs .action-effect { display: none; }
+
+/* Card back */
+.mcard-back .mcard-face {
+  display: grid;
+  place-items: center;
+  background: repeating-linear-gradient(45deg, #23304a 0 0.5em, #1c273d 0.5em 1em);
 }
-.back-logo-deal { font-size: 1.2em; color: var(--gold); letter-spacing: 0.2em; margin-top: 0.15em; }
+.back-gem {
+  width: 4.2em;
+  height: 4.2em;
+  transform: rotate(45deg);
+  border-radius: 0.6em;
+  background: conic-gradient(#f58a1f 0 25%, #fde23b 0 50%, #1e9b52 0 75%, #1f6fb5 0);
+  border: 0.35em solid #fff;
+}
 
 /* ═══ Game screen ═══════════════════════════════════════════════════════════ */
 

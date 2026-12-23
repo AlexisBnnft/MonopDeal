@@ -14,7 +14,7 @@ jobs:
       # CI uniquement (les env npm_config_* surclassent le .npmrc du projet).
       # Le dev local continue d'utiliser le registry privé via le .npmrc.
       npm_config_registry: https://registry.npmjs.org/
-      npm_config_replace_registry_host: always
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,7 +26,16 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          # Le lockfile référence le registry privé packages.brightwind.net/npm/
+          # (inaccessible en CI : 403, et son préfixe de chemin /npm/ casserait
+          # les URLs publiques). Tous les packages verrouillés sont publics →
+          # on réécrit les URLs resolved vers registry.npmjs.org pour la CI
+          # uniquement (le lockfile commité et le dev local sont inchangés).
+          sed -i 's|https://packages.brightwind.net/npm/|https://registry.npmjs.org/|g' package-lock.json
+          npm install
+        env:
+          npm_config_registry: https://registry.npmjs.org/
 
       # NOTE : `npm run build --workspaces` (tsc) est cassé par des erreurs
       # PRÉEXISTANTES dans packages/server et packages/ai (legacy rl/,

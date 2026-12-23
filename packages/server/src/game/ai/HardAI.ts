@@ -1,40 +1,20 @@
-import { readFileSync, existsSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { resolve, dirname } from 'path';
 import type { GameState, AnyCard, PendingAction } from '@monopoly-deal/shared';
 import type { AIStrategy, AIAction, AIResponse } from './types.js';
-import { MediumAI } from './MediumAI.js';
-import { DriverPolicyStrategy } from './DriverPolicyStrategy.js';
-import { loadPolicyNet } from '../../../../ai/src/infer/loadPolicy.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-// v3 candidate-centric champion (docs/architecture-v3.md), measured on the
-// seeded arena — see packages/ai/data/v3-dagger-stats.json. Committed like
-// the legacy best-model.json so live games can load it at runtime.
-const CHAMPION_PATH = resolve(__dirname, '../../../../ai/data/v3-champion.json');
-
-function tryLoadChampion(): AIStrategy | null {
-  try {
-    if (!existsSync(CHAMPION_PATH)) return null;
-    const doc = JSON.parse(readFileSync(CHAMPION_PATH, 'utf8'));
-    const net = loadPolicyNet(doc);
-    console.log(`[HardAI] Loaded policy champion v${net.version}: ${doc.checkpointId ?? '?'} (${doc.format ?? 'unknown format'})`);
-    return new DriverPolicyStrategy(net);
-  } catch (e) {
-    console.warn(`[HardAI] champion load failed (${e instanceof Error ? e.message : String(e)}) — falling back to MediumAI`);
-    return null;
-  }
-}
+import { HeuristicAI } from './HeuristicAI.js';
 
 /**
- * Loads the trained policy champion (v3 candidate-centric PPO) if available,
- * otherwise falls back to MediumAI with a loud log line.
+ * The 'hard' difficulty slot: the improved HeuristicAI — the campaign's
+ * reference bot (card counting, threat-based JSN, harm-aware payments,
+ * public-info mode). It remains the bar every trained policy is measured
+ * against (see packages/ai/data/v3-dagger-stats.json).
+ *
+ * The trained PPO champion lives on the 'expert' slot (ExpertAI).
  */
 export class HardAI implements AIStrategy {
   private delegate: AIStrategy;
 
   constructor() {
-    this.delegate = tryLoadChampion() ?? new MediumAI();
+    this.delegate = new HeuristicAI();
   }
 
   chooseAction(state: GameState, hand: AnyCard[], myId: string): AIAction | null {

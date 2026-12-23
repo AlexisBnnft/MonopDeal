@@ -3,15 +3,15 @@ import { BotClient } from './BotClient.js';
 import { EasyAI } from './EasyAI.js';
 import { MediumAI } from './MediumAI.js';
 import { HardAI } from './HardAI.js';
-import { HeuristicAI } from './HeuristicAI.js';
+import { ExpertAI } from './ExpertAI.js';
 import type { AIStrategy } from './types.js';
 
 function createStrategy(difficulty: AIDifficulty): AIStrategy {
   switch (difficulty) {
     case 'easy': return new EasyAI();
     case 'medium': return new MediumAI();
-    case 'hard': return new HardAI();
-    case 'expert': return new HeuristicAI();
+    case 'hard': return new HardAI();      // HeuristicAI amélioré (bot de référence)
+    case 'expert': return new ExpertAI();  // champion PPO v3 (37.4% pooled seedé)
   }
 }
 

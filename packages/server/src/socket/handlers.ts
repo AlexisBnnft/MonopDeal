@@ -1,5 +1,5 @@
 import type { Server, Socket } from 'socket.io';
-import type { ClientEvents, ServerEvents } from '@monopoly-deal/shared';
+import { EMOTES, EMOTE_COOLDOWN_MS, type ClientEvents, type ServerEvents } from '@monopoly-deal/shared';
 import { roomManager } from '../rooms/RoomManager.js';
 import { botManager } from '../game/ai/BotManager.js';
 
@@ -231,19 +231,19 @@ export function registerHandlers(io: IO, socket: TypedSocket) {
     });
   });
 
-  socket.on('chat:reaction', ({ emoji }) => {
+  let lastEmoteAt = 0;
+  socket.on('chat:emote', ({ emoteId }) => {
+    if (!EMOTES.some(e => e.id === emoteId)) return;
+    const now = Date.now();
+    if (now - lastEmoteAt < EMOTE_COOLDOWN_MS) return;
+
     const roomId = roomManager.getRoomIdForSocket(socket.id);
     if (!roomId) return;
-    const roomInfo = roomManager.getRoomInfo(roomId);
-    if (!roomInfo) return;
-    const player = roomInfo.players.find(p => p.id === socket.id);
+    const player = roomManager.getRoomInfo(roomId)?.players.find(p => p.id === socket.id);
     if (!player) return;
 
-    io.to(roomId).emit('chat:reaction', {
-      playerName: player.name,
-      playerId: socket.id,
-      emoji,
-    });
+    lastEmoteAt = now;
+    io.to(roomId).emit('chat:emote', { playerName: player.name, playerId: socket.id, emoteId });
   });
 
   // ─── Disconnect ─────────────────────────────────────────────────────

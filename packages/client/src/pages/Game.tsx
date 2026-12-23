@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
 import {
-  displayName, REACTION_EMOJIS,
+  displayName,
   type AnyCard, type PropertyColor, type PendingAction, type PropertySet,
 } from '@monopoly-deal/shared';
 import { PlayerArea, SetPips } from '../components/PlayerArea.tsx';
@@ -24,6 +24,7 @@ import { ColorDropOverlay } from '../components/game/ColorDropOverlay.tsx';
 import { buildingOptions, rentOptions, wildcardOptions, type ColorOption } from '../components/game/playOptions.ts';
 import { PendingActionBar, JsnChainBar } from '../components/game/ResponseBars.tsx';
 import { ChatPanel } from '../components/game/ChatPanel.tsx';
+import { EmoteLayer, EmotePicker } from '../components/game/Emotes.tsx';
 import { EndgameOverlay } from '../components/game/EndgameOverlay.tsx';
 import type { TargetingState, TargetingStep } from '../components/types.ts';
 import { audioManager } from '../audio/AudioManager.ts';
@@ -94,7 +95,7 @@ const collisionDetection: CollisionDetection = (args) => {
 export function Game() {
   const {
     gameState, hand, handOrder, handSort, setHandSort, freshIds, clearFresh,
-    notifications, currentRoom, floatingReactions, removeFloatingReaction, reorderHand,
+    notifications, currentRoom, reorderHand,
     setsOrder,
   } = useStore();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -116,7 +117,7 @@ export function Game() {
   const [now, setNow] = useState(() => Date.now());
   const [handVisible, setHandVisible] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
-  const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  const [emotesOpen, setEmotesOpen] = useState(false);
   const [actionFlash, setActionFlash] = useState<string | null>(null);
   /** Toast for automatic actions (auto-draw, auto-end-turn, auto-payment…). */
   const [autoToast, setAutoToast] = useState<string | null>(null);
@@ -127,14 +128,6 @@ export function Game() {
     setAutoToast(message);
     setTimeout(() => setAutoToast(null), duration);
   }
-
-  // Auto-remove floating reactions after 3s
-  useEffect(() => {
-    if (floatingReactions.length === 0) return;
-    const latest = floatingReactions[floatingReactions.length - 1];
-    const timer = setTimeout(() => removeFloatingReaction(latest.id), 3000);
-    return () => clearTimeout(timer);
-  }, [floatingReactions]);
 
   // Newly drawn cards glow for a moment
   useEffect(() => {
@@ -428,11 +421,6 @@ export function Game() {
 
   function cancelTargeting() {
     setTargeting(null);
-  }
-
-  function sendReaction(emoji: string) {
-    socket.emit('chat:reaction', { emoji });
-    setReactionBarOpen(false);
   }
 
   // ─── Card play ─────────────────────────────────────────────────────
@@ -943,27 +931,12 @@ export function Game() {
           )}
         </AnimatePresence>
 
-        <div className="floating-reactions">
-          {floatingReactions.map(r => (
-            <div key={r.id} className="floating-reaction" style={{ left: `${r.x}%` }}>
-              <span className="floating-emoji">{r.emoji}</span>
-              <span className="floating-name">{r.playerName}</span>
-            </div>
-          ))}
-        </div>
+        <EmoteLayer myId={myId} />
 
         {chatOpen && <ChatPanel myId={myId} onClose={() => setChatOpen(false)} />}
 
         <div className={`player-hand-area ${isDiscardPhase ? 'discard-mode' : ''}`}>
-          {reactionBarOpen && (
-            <div className="reaction-bar">
-              {REACTION_EMOJIS.map(emoji => (
-                <button key={emoji} className="reaction-btn" onClick={() => sendReaction(emoji)}>
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
+          {emotesOpen && <EmotePicker onClose={() => setEmotesOpen(false)} />}
 
           {handVisible && (
             <Hand
@@ -1029,13 +1002,13 @@ export function Game() {
               )}
               <button className="btn-icon btn-icon-only" onClick={() => setHandVisible(v => !v)} title={handVisible ? 'Cacher la main' : 'Voir la main'} aria-label={handVisible ? 'Cacher la main' : `Afficher la main (${hand.length} cartes)`}>
                 <span className="hide-mobile">{handVisible ? 'Cacher' : `Main (${hand.length})`}</span>
-                <span className="show-mobile">{handVisible ? '&#8211;' : `+${hand.length}`}</span>
+                <span className="show-mobile">{handVisible ? '–' : `+${hand.length}`}</span>
               </button>
               <button className={`btn-icon ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(v => !v)} title="Chat" aria-label="Ouvrir le chat">
                 &#128172;
               </button>
-              <button className={`btn-icon ${reactionBarOpen ? 'active' : ''}`} onClick={() => setReactionBarOpen(v => !v)} title="Réactions" aria-label="Ouvrir les réactions">
-                &#128293;
+              <button className={`btn-icon ${emotesOpen ? 'active' : ''}`} onClick={() => setEmotesOpen(v => !v)} title="Emotes" aria-label="Ouvrir les emotes" aria-expanded={emotesOpen}>
+                😄
               </button>
             </div>
           </div>

@@ -80,6 +80,7 @@ export function PlayerArea({
     <div
       ref={setNodeRef}
       className={areaClasses}
+      data-seat={player.id}
       onClick={() => {
         if (isPlayerTargetable) onClickPlayer?.();
       }}

@@ -139,12 +139,12 @@ export function useGameSounds() {
     };
 
     socket.on('chat:message', onChat);
-    socket.on('chat:reaction', onReaction);
+    socket.on('chat:emote', onReaction);
     socket.on('game:notification', onNotification);
 
     return () => {
       socket.off('chat:message', onChat);
-      socket.off('chat:reaction', onReaction);
+      socket.off('chat:emote', onReaction);
       socket.off('game:notification', onNotification);
     };
   }, []);

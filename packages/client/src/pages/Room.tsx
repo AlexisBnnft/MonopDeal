@@ -1,5 +1,6 @@
 import { socket } from '../socket/index.ts';
 import { useStore } from '../store/useStore.ts';
+import { Logo } from '../components/Logo.tsx';
 
 export function Room() {
   const { currentRoom, playerName } = useStore();
@@ -10,7 +11,7 @@ export function Room() {
 
   return (
     <div className="center-screen">
-      <div className="logo-small">MONOPOLY DEAL</div>
+      <Logo size="md" />
       <h1>{currentRoom.name}</h1>
       <p className="subtitle">Code : <strong className="code">{currentRoom.id}</strong></p>
 
@@ -20,8 +21,9 @@ export function Room() {
           {currentRoom.players.map((p) => (
             <li key={p.id} className={p.connected ? '' : 'disconnected'}>
               {p.name}
-              {p.id === currentRoom.hostId && <span className="badge host">Hote</span>}
-              {p.name === playerName && <span className="badge you">Toi</span>}
+              {p.id === currentRoom.hostId && <span className="badge badge-host">Hôte</span>}
+              {p.name === playerName && <span className="badge badge-you">Toi</span>}
+              {p.isBot && <span className="badge badge-bot">IA</span>}
             </li>
           ))}
         </ul>
@@ -29,12 +31,12 @@ export function Room() {
 
       <div className="row center">
         {canStart && (
-          <button className="btn-primary" onClick={() => socket.emit('game:start')}>
+          <button className="btn btn-primary" onClick={() => socket.emit('game:start')}>
             Lancer la partie
           </button>
         )}
-        {isHost && !canStart && <p className="hint">En attente de joueurs...</p>}
-        <button className="btn-secondary" onClick={() => socket.emit('room:leave')}>Quitter</button>
+        {isHost && !canStart && <p className="hint">En attente de joueurs…</p>}
+        <button className="btn btn-secondary" onClick={() => socket.emit('room:leave')}>Quitter</button>
       </div>
     </div>
   );

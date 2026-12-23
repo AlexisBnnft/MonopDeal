@@ -7,13 +7,15 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "vitest run"
   },
   "dependencies": {
     "@monopoly-deal/shared": "*",
     "cors": "^2.8.5",
     "express": "^4.21.0",
     "socket.io": "^4.8.0",
+    "socket.io-client": "^4.8.3",
     "uuid": "^11.0.0"
   },
   "devDependencies": {
@@ -21,6 +23,7 @@
     "@types/express": "^5.0.0",
     "@types/uuid": "^10.0.0",
     "tsx": "^4.19.0",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
   }
 }

@@ -5,3 +5,34 @@ dist/
 
 # Deploy scripts (contain server-specific config)
 deploy/
+
+# AI training artifacts (large, regenerable)
+packages/ai/data/checkpoints/
+packages/ai/data/training-state.json
+packages/ai/data/training-state.json.bak
+packages/ai/data/training-log.jsonl
+packages/ai/data/elo-progression.json
+packages/ai/data/dashboard.html
+packages/ai/data/leaderboard.json
+# best-model.json is intentionally committed (used by HardAI at runtime)
+
+# Python RL artifacts
+packages/python-rl/logs/
+packages/python-rl/**/*.egg-info/
+__pycache__/
+
+# tsc build artifacts accidentally emitted into src trees
+packages/**/src/**/*.js
+packages/**/src/**/*.d.ts
+packages/**/src/**/*.js.map
+packages/**/src/**/*.d.ts.map
+
+# Regenerable RL artifacts (demos datasets, pretrained inits)
+packages/ai/data/demos*/
+packages/ai/data/pretrained-init.json
+packages/ai/data/pretrained-init*.json
+packages/ai/data/ppo-v2-best.json
+packages/python-rl/data/checkpoints/
+# Baseline temporaire pour les harnais A/B (régénérable depuis git)
+packages/server/src/game/ai/__baseline_HeuristicAI.ts
+scripts/sweep-results/

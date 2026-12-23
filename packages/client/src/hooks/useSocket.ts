@@ -16,11 +16,16 @@ export function useSocket() {
       setConnected(true);
       socket.emit('rooms:list');
 
-      // Attempt to rejoin a room after reload
+      // Attempt to rejoin a room after reload (with the secret player token if we have one)
       const savedRoom = localStorage.getItem('monopoly-room');
       const playerName = localStorage.getItem('monopoly-name');
       if (savedRoom && playerName) {
-        socket.emit('room:rejoin', { playerName, roomId: savedRoom });
+        const playerToken = localStorage.getItem(`monopoly-token-${savedRoom}`);
+        socket.emit('room:rejoin', {
+          playerName,
+          roomId: savedRoom,
+          ...(playerToken ? { playerToken } : {}),
+        });
       }
     });
     socket.on('disconnect', () => setConnected(false));
@@ -30,6 +35,9 @@ export function useSocket() {
     socket.on('room:joined', (room) => setCurrentRoom(room));
     socket.on('room:rejoined', (room) => setCurrentRoom(room));
     socket.on('room:updated', (room) => setCurrentRoom(room));
+    socket.on('room:token', ({ roomId, playerToken }) => {
+      localStorage.setItem(`monopoly-token-${roomId}`, playerToken);
+    });
     socket.on('room:left', () => {
       setCurrentRoom(null);
       setGameState(null);

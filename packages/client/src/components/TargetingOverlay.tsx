@@ -1,70 +1,113 @@
-import { COLOR_HEX, COLOR_NAMES, type Player, type PropertyColor } from '@monopoly-deal/shared';
+import { COLOR_HEX, COLOR_NAMES, type AnyCard, type Player, type PropertyColor } from '@monopoly-deal/shared';
+import { Card, inkOn } from './cards/Card.tsx';
 import type { TargetingState } from './types.ts';
+import type { ColorOption } from './game/playOptions.ts';
 
 interface TargetingProps {
   targeting: TargetingState;
+  card?: AnyCard;
   opponents: Player[];
   onConfirm: () => void;
   onCancel: () => void;
+  /** Double the Rent cards that can be added to this rent. */
+  dtrCards?: AnyCard[];
+  onToggleDtr?: (cardId: string) => void;
 }
 
-export function TargetingOverlay({ targeting, opponents, onConfirm, onCancel }: TargetingProps) {
+export function TargetingOverlay({ targeting, card, opponents, onConfirm, onCancel, dtrCards = [], onToggleDtr }: TargetingProps) {
   const step = targeting.steps[targeting.currentStep];
   const done = targeting.currentStep >= targeting.steps.length;
 
-  return (
-    <div className="targeting-bar">
-      <div className="targeting-info">
-        {!done && step && (
-          <span className="targeting-step-label">{step.label}</span>
-        )}
-        {done && <span className="targeting-step-label">Pret a jouer !</span>}
+  // Deal Breaker on a target without a complete set of the chosen color:
+  // the server consumes the card and it is wasted (règle 7.10) — warn the player.
+  const dealBreakerWasted = done
+    && targeting.actionType === 'deal_breaker'
+    && !!targeting.selectedColor
+    && !opponents
+      .find(p => p.id === targeting.selectedPlayerId)
+      ?.propertySets.some(s => s.color === targeting.selectedColor && s.isComplete);
 
-        {targeting.selectedPlayerId && (
-          <span className="targeting-chip">
-            Joueur: {opponents.find(p => p.id === targeting.selectedPlayerId)?.name ?? '?'}
-          </span>
-        )}
-        {targeting.selectedColor && (
-          <span className="targeting-chip" style={{ borderColor: COLOR_HEX[targeting.selectedColor] }}>
-            Couleur: {COLOR_NAMES[targeting.selectedColor]}
-          </span>
+  return (
+    <div className="dock-panel targeting-bar">
+      {card && <Card card={card} size="xs" className="targeting-card" />}
+      <div className="targeting-info">
+        <div className="targeting-progress">
+          {targeting.steps.map((s, i) => (
+            <span key={s.type + i} className={`targeting-dot ${i < targeting.currentStep ? 'done' : i === targeting.currentStep ? 'current' : ''}`} />
+          ))}
+        </div>
+        <span className="targeting-step-label">{done ? 'Prêt à jouer !' : step?.label}</span>
+        <div className="targeting-chips">
+          {targeting.selectedPlayerId && (
+            <span className="targeting-chip">
+              Joueur : {opponents.find(p => p.id === targeting.selectedPlayerId)?.name ?? '?'}
+            </span>
+          )}
+          {targeting.selectedColor && (
+            <span
+              className="targeting-chip"
+              style={{ background: COLOR_HEX[targeting.selectedColor], color: inkOn(targeting.selectedColor) }}
+            >
+              {COLOR_NAMES[targeting.selectedColor]}
+            </span>
+          )}
+        </div>
+        {targeting.actionType === 'rent' && dtrCards.length > 0 && (
+          <div className="targeting-dtr">
+            {dtrCards.map(c => {
+              const on = targeting.dtrCardIds?.includes(c.id) ?? false;
+              return (
+                <button key={c.id} className={`dtr-toggle ${on ? 'on' : ''}`} onClick={() => onToggleDtr?.(c.id)}>
+                  {on ? 'Loyer Double activé' : '+ Loyer Double'}
+                </button>
+              );
+            })}
+            {(targeting.dtrCardIds?.length ?? 0) > 0 && <span className="targeting-chip">Loyer x{2 ** (targeting.dtrCardIds?.length ?? 0)}</span>}
+          </div>
         )}
       </div>
-      <div className="targeting-actions">
+      {dealBreakerWasted && (
+        <div className="targeting-warning">
+          Attention : pas de set complet — la carte sera gâchée
+        </div>
+      )}
+      <div className="dock-actions">
         {done && (
-          <button className="btn-action" onClick={onConfirm}>Confirmer</button>
+          <button className="btn btn-primary" onClick={onConfirm}>Confirmer</button>
         )}
-        <button className="btn-secondary" onClick={onCancel}>Annuler</button>
+        <button className="btn btn-secondary" onClick={onCancel}>Annuler</button>
       </div>
     </div>
   );
 }
 
 interface ColorPickerProps {
-  colors: PropertyColor[];
+  options: ColorOption[];
   label: string;
   onPick: (color: PropertyColor) => void;
   onCancel: () => void;
 }
 
-export function ColorPicker({ colors, label, onPick, onCancel }: ColorPickerProps) {
+export function ColorPicker({ options, label, onPick, onCancel }: ColorPickerProps) {
   return (
-    <div className="color-picker-overlay" onClick={onCancel}>
-      <div className="color-picker" onClick={e => e.stopPropagation()}>
-        <div className="color-picker-label">{label}</div>
+    <div className="modal-overlay color-picker-overlay" onClick={onCancel}>
+      <div className="modal color-picker" onClick={e => e.stopPropagation()}>
+        <div className="modal-title">{label}</div>
         <div className="color-picker-grid">
-          {colors.map(c => (
+          {options.map(o => (
             <button
-              key={c}
+              key={o.color}
               className="color-picker-btn"
-              style={{ background: COLOR_HEX[c] }}
-              onClick={() => onPick(c)}
+              style={{ background: COLOR_HEX[o.color], color: inkOn(o.color) }}
+              disabled={o.disabled}
+              onClick={() => onPick(o.color)}
             >
-              {COLOR_NAMES[c]}
+              <span>{o.label}</span>
+              <small>{o.detail}</small>
             </button>
           ))}
         </div>
+        <button className="btn btn-secondary" onClick={onCancel}>Annuler</button>
       </div>
     </div>
   );

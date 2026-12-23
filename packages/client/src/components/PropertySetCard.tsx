@@ -80,7 +80,7 @@ export function PropertySetCard({
               : isWild
                 ? (
                   <span className="table-wild">
-                    <Card card={c} size={size} />
+                    <Card card={c} size={size} activeColor={set.color} />
                     <span
                       className="table-wild-dot"
                       style={{ background: COLOR_HEX[set.color] }}
@@ -179,7 +179,7 @@ function DraggableWildcard({ card, setColor, size }: { card: AnyCard; setColor: 
       {...attributes}
       {...listeners}
     >
-      <Card card={card} size={size} title="" />
+      <Card card={card} size={size} activeColor={setColor} title="" />
       <span
         className="table-wild-dot"
         style={{ background: COLOR_HEX[setColor] }}

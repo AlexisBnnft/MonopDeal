@@ -13,7 +13,7 @@ function money(value: number): MoneyCard {
   return {
     id: nextId(), type: 'money',
     name: `${value}M`,
-    description: `Billet de ${value}M. A placer dans la banque.`,
+    description: `Billet de ${value} M à déposer à la banque.`,
     value,
   };
 }
@@ -22,7 +22,7 @@ function property(name: string, color: PropertyColor, value: number): PropertyCa
   return {
     id: nextId(), type: 'property',
     name, color, value,
-    description: `Propriete ${COLOR_NAMES[color]}. Valeur : ${value}M.`,
+    description: `Propriété (${COLOR_NAMES[color]}). Valeur de ${value} M.`,
   };
 }
 
@@ -31,8 +31,8 @@ function wildcard(colors: [PropertyColor, PropertyColor] | 'all', value: number)
     ? 'Property Wildcard'
     : `Wildcard ${COLOR_NAMES[colors[0]]}/${COLOR_NAMES[colors[1]]}`;
   const desc = colors === 'all'
-    ? 'Se place sur n\'importe quelle couleur. Peut etre deplace a tout moment.'
-    : `Se place sur un set ${COLOR_NAMES[colors[0]]} ou ${COLOR_NAMES[colors[1]]}. Peut etre retourne.`;
+    ? 'Complétez une série de votre choix. Ce joker n’a aucune valeur monétaire.'
+    : 'Retournez cette carte pour choisir l’une des deux couleurs.';
   return {
     id: nextId(), type: 'property_wildcard',
     name, description: desc, colors, value,
@@ -49,8 +49,8 @@ function rent(colors: [PropertyColor, PropertyColor] | 'all', value: number): Re
     ? 'Wild Rent'
     : `Rent ${COLOR_NAMES[colors[0]]}/${COLOR_NAMES[colors[1]]}`;
   const desc = colors === 'all'
-    ? 'Un joueur au choix te paye le loyer d\'une couleur que tu possedes.'
-    : `Tous les joueurs te payent le loyer de tes proprietes ${COLOR_NAMES[colors[0]]} ou ${COLOR_NAMES[colors[1]]}.`;
+    ? 'Un adversaire de votre choix vous paie le loyer d’une de vos séries.'
+    : 'Chaque adversaire vous paie le loyer de vos propriétés de l’une des deux couleurs.';
   return { id: nextId(), type: 'rent', name, description: desc, colors, value };
 }
 
@@ -113,43 +113,43 @@ export function buildDeck(): AnyCard[] {
   // ─── Action Cards (34 cards) — Fix 1: forced_deal 3 not 4 ────────
   cards.push(...repeat(10, () => action(
     'Pass Go', 'pass_go', 1,
-    'Piochez 2 cartes supplementaires.',
+    'Piochez 2 cartes supplémentaires.',
   )));
   cards.push(...repeat(2, () => action(
     'Deal Breaker', 'deal_breaker', 5,
-    'Volez un set complet de proprietes a un adversaire !',
+    'Volez une série complète à un adversaire, bâtiments compris.',
   )));
   cards.push(...repeat(3, () => action(
     'Just Say No', 'just_say_no', 4,
-    'Annulez une action jouee contre vous. Peut etre contre par un autre "Non merci !".',
+    'Annulez une action jouée contre vous. Un autre « Non ! » peut vous contrer.',
   )));
   cards.push(...repeat(3, () => action(
     'Sly Deal', 'sly_deal', 3,
-    'Volez une propriete d\'un set INCOMPLET d\'un adversaire.',
+    'Volez une propriété d’une série incomplète à un adversaire.',
   )));
   cards.push(...repeat(3, () => action(
     'Forced Deal', 'forced_deal', 3,
-    'Echangez une de vos proprietes avec celle d\'un adversaire (sets incomplets uniquement).',
+    'Échangez une de vos propriétés contre celle d’un adversaire. Séries incomplètes uniquement.',
   )));
   cards.push(...repeat(3, () => action(
     'Debt Collector', 'debt_collector', 3,
-    'Un joueur de votre choix vous doit 5M.',
+    'Un adversaire de votre choix vous doit 5 M.',
   )));
   cards.push(...repeat(3, () => action(
     "It's My Birthday", 'its_my_birthday', 2,
-    'Tous les joueurs vous donnent 2M chacun.',
+    'Chaque adversaire vous donne 2 M.',
   )));
   cards.push(...repeat(3, () => action(
     'House', 'house', 3,
-    'Ajoutez a un set complet. Le loyer augmente de 3M.',
+    'Ajoutez cette maison à une série complète pour augmenter le loyer de 3 M. Sauf gares et services publics.',
   )));
   cards.push(...repeat(2, () => action(
     'Hotel', 'hotel', 4,
-    'Ajoutez a un set complet avec maison. Le loyer augmente de 4M.',
+    'Ajoutez cet hôtel à une série complète avec maison pour augmenter le loyer de 4 M.',
   )));
   cards.push(...repeat(2, () => action(
     'Double the Rent', 'double_the_rent', 1,
-    'A jouer avec une carte Loyer. Double le montant du loyer !',
+    'Jouez cette carte avec une carte Loyer pour doubler le montant du loyer.',
   )));
 
   // ─── Rent Cards (13 cards) ────────────────────────────────────────

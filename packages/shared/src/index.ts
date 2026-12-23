@@ -49,7 +49,7 @@ export const COLOR_HEX: Record<PropertyColor, string> = {
 // French color names (for UI display)
 export const COLOR_NAMES: Record<PropertyColor, string> = {
   brown:      'Marron',
-  blue:       'Bleu fonce',
+  blue:       'Bleu foncé',
   green:      'Vert',
   light_blue: 'Bleu clair',
   orange:     'Orange',
@@ -72,22 +72,29 @@ export type ActionType =
 
 // English canonical names (internal) -> French display names (UI)
 export const DISPLAY_NAMES: Record<string, string> = {
-  'Pass Go':           'Passez par la case Depart',
+  'Pass Go':           'Passez par la case Départ',
   'Deal Breaker':      'Rupture de transaction',
   'Just Say No':       'Non !',
   'Sly Deal':          'Vol de propriété',
   'Forced Deal':       'Marché forcé',
-  'Debt Collector':    'Collecteur de dette',
+  'Debt Collector':    'Collecteur de dettes',
   "It's My Birthday":  "C'est votre anniversaire !",
   'House':             'Maison',
   'Hotel':             'Hôtel',
   'Double the Rent':   'Loyer Double',
   'Wild Rent':         'Loyer Ciblé',
   'Property Wildcard': 'Joker Propriété',
+  'Avenue des Champs-Elysees': 'Avenue des Champs-Élysées',
+  'Avenue de la Republique': 'Avenue de la République',
+  "Compagnie d'Electricite": 'Compagnie d’électricité',
 };
 
 export function displayName(card: AnyCard): string {
   if (card.type === 'money') return `${card.value}M`;
+  if ((card.type === 'rent' || card.type === 'property_wildcard') && card.colors !== 'all') {
+    const label = card.type === 'rent' ? 'Loyer' : 'Joker';
+    return `${label} ${card.colors.map(color => COLOR_NAMES[color]).join('/')}`;
+  }
   return DISPLAY_NAMES[card.name] || card.name;
 }
 

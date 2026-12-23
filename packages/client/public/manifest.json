@@ -1,0 +1,19 @@
+{
+  "name": "Monopoly Deal",
+  "short_name": "MonopDeal",
+  "description": "Le jeu de cartes Monopoly Deal en ligne",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#13603b",
+  "theme_color": "#0d4a2d",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

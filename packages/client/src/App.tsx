@@ -4,6 +4,7 @@ import { useStore } from './store/useStore.ts';
 import { Lobby } from './pages/Lobby.tsx';
 import { Room } from './pages/Room.tsx';
 import { Game } from './pages/Game.tsx';
+import { Logo } from './components/Logo.tsx';
 import { audioManager } from './audio/AudioManager.ts';
 import { useGameSounds } from './audio/useGameSounds.ts';
 
@@ -38,31 +39,19 @@ function NameEntry() {
   const { setPlayerName } = useStore();
 
   return (
-    <div className="center-screen name-entry">
-      <div className="deco-cards" aria-hidden>
-        {['#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6'].map((color, i) => (
-          <div
-            key={i}
-            className="deco-card"
-            style={{
-              '--c': color,
-              '--r': `${(i - 2) * 12}deg`,
-              '--d': `${i * 0.08}s`,
-            } as React.CSSProperties}
-          />
-        ))}
-      </div>
-      <div className="logo">MONOPOLY DEAL</div>
-      <p className="subtitle">Le jeu de cartes</p>
+    <div className="center-screen">
+      <Logo />
+      <p className="subtitle">Le jeu de cartes, en ligne entre amis</p>
       <form
+        className="panel name-form"
         onSubmit={(e) => {
           e.preventDefault();
           const name = new FormData(e.currentTarget).get('name') as string;
           if (name.trim()) setPlayerName(name.trim());
         }}
       >
-        <input name="name" placeholder="Ton prenom" maxLength={20} autoFocus autoComplete="off" />
-        <button type="submit">Jouer</button>
+        <input name="name" placeholder="Ton prénom" maxLength={20} autoFocus autoComplete="off" />
+        <button type="submit" className="btn btn-primary">Jouer</button>
       </form>
     </div>
   );

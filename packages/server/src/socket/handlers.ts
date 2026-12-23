@@ -307,14 +307,16 @@ export function broadcastState(io: IO, roomId: string) {
       if (!playerSocket) continue;
       playerSocket.emit('game:hand', game.getHand(socketId));
     }
-    // État personnalisé par socket (confidentialité de la banque, règle 6.1).
     // Les bots sont des clients de confiance spawnés par le serveur : ils reçoivent
-    // l'état complet, comme celui sur lequel les stratégies (dont le modèle PPO) ont été entraînées.
+    // l'état complet, comme celui sur lequel les stratégies (dont le modèle PPO) ont été entraînées,
+    // plus la défausse complète (info publique) pour leur card counting.
     const botSocketIds = new Set(botManager.getBotSocketIds(roomId));
     for (const socketId of socketIds) {
       const playerSocket = io.sockets.sockets.get(socketId);
       if (!playerSocket) continue;
-      playerSocket.emit('game:state', botSocketIds.has(socketId) ? game.getState() : game.getState(socketId));
+      const isBot = botSocketIds.has(socketId);
+      playerSocket.emit('game:state', isBot ? game.getState() : game.getState(socketId));
+      if (isBot) playerSocket.emit('game:discard-pile', game.getFullDiscardPile());
     }
   }
 

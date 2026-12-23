@@ -33,3 +33,6 @@ packages/ai/data/pretrained-init.json
 packages/ai/data/pretrained-init*.json
 packages/ai/data/ppo-v2-best.json
 packages/python-rl/data/checkpoints/
+# Baseline temporaire pour les harnais A/B (régénérable depuis git)
+packages/server/src/game/ai/__baseline_HeuristicAI.ts
+scripts/sweep-results/

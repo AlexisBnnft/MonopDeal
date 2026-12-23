@@ -2,7 +2,8 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import { registerHandlers } from './socket/handlers.js';
+import { registerHandlers, broadcastState } from './socket/handlers.js';
+import { roomManager } from './rooms/RoomManager.js';
 import type { ClientEvents, ServerEvents } from '@monopoly-deal/shared';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3003;
@@ -36,6 +37,19 @@ io.on('connection', (socket) => {
     console.log(`[Socket] Disconnected: ${socket.id}`);
   });
 });
+
+// ─── Boucle de timers ──────────────────────────────────────────────────
+// Toutes les secondes, on fait avancer les timers de chaque jeu en cours
+// et on re-broadcast l'état si le moteur signale un changement.
+setInterval(() => {
+  const now = Date.now();
+  for (const roomId of roomManager.listGameRoomIds()) {
+    const game = roomManager.getGame(roomId);
+    if (game && game.tick(now)) {
+      broadcastState(io, roomId);
+    }
+  }
+}, 1000);
 
 httpServer.listen(PORT, () => {
   console.log(`[Server] Monopoly Deal server running on port ${PORT}`);

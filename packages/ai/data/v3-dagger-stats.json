@@ -28,7 +28,15 @@
     "phaseC": { "pooled": 0.191 },
     "champion": { "2p": 0.353, "3p": 0.157, "4p": 0.143, "pooled": 0.218 }
   },
-  "takeaway": "CHAMPION v3 = ckpt_step3002368 (checkpoint FINAL du run scale-1) = 31.8% pooled [30.2, 33.5] à 1000 parties/format (46.6/28.6/20.2), copié dans packages/ai/data/v3-champion.json. Le checkpoint shopping sur les 46 evals du run a trouvé +2.8pp vs l'export-best interne (@1.51M ne classe que 21/46 à 29.6% sur l'arena seedée — le metric interne 100 episodes est trop bruité pour sélectionner). Le run était encore en progression à 3M (checkpoint final = meilleur) → resume vers 10M motivé. 2j 46.6% (critère plan >50% presque atteint), 4j remonté à 20.2% (était 14.7%). Stall contrôlé par le fix cycle-detection (trunc <= 0.03 sur 3M steps).",
+  "run10M": {
+    "config": "resume de scale-1 (latest.pt @3M) vers 10M steps, même config (lr 1e-5, entropy 0.001->0, stage final, sans self-play, gamma=1.0, fix cycle-detection actif), init effectif = v3-ppo-burst1-best",
+    "result": "10002432 steps, 153 evals, exit 0, max trunc 0.02, maxLen 66 — le fix a tenu les 10M entiers (scale-6 mourait à 2.23M trunc=0.63)",
+    "bestInternal": "bar wr 0.77 @10002432 (final) — mais le metric interne a encore mal sélectionné",
+    "checkpointShopping": "153 checkpoints shoppés (arena seedée 42, 300 parties/format) : top = ckpt_step9359360 (38.6%) et ckpt_step9818112 (38.6%) ; l'exporté @10M ne classe que 36/153 (35.4%)",
+    "champion": "ckpt_step9818112 confirmé à 1000 parties/format : 37.4% pooled [35.7, 39.2] (57.5 2j / 32.5 3j / 22.3 4j) — copié dans packages/ai/data/v3-champion.json (commit 88b48d0). @9359360 : 37.3% [35.6,39.0] (57.3/34.1/20.4), statistiquement à égalité.",
+    "criteresPlan": "2j > 50% : ATTEINT (57.5%, IC [54.4,60.5] entièrement au-dessus). pooled > 50% : pas encore (37.4%). 4j reste le format faible (22.3%)."
+  },
+  "takeaway": "CHAMPION v3 = ckpt_step9818112 du run 10M = 37.4% pooled [35.7, 39.2] à 1000 parties/format seedées (57.5/32.5/22.3), dans packages/ai/data/v3-champion.json. Critère 2j>50% du plan atteint. Le fix cycle-detection a permis le run 10M sain (trunc<=0.02) là où scale-6 mourait à 2.23M. Le checkpoint shopping est désormais standard (le metric interne 100 episodes a mal sélectionné 2 fois sur 2). Reste : pooled>50% (le bot gagne encore ~62% en pooled), 4j faible (22.3%), PR bloquée sur Secretive.",
   "checkpointShopping": {
     "method": "46 evals checkpoints du run scale-1, arena seedée 42, 300 parties/format chacun (~20 min), top-4 reconfirmés à 1000 parties/format",
     "top5_pooled_300games": [["ckpt_step3002368", 32.1], ["ckpt_step2555904", 31.2], ["ckpt_step2228224", 31.1], ["ckpt_step1245184", 30.7], ["ckpt_step2293760", 30.4]],
